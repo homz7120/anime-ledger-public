@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Cloud, LogIn, LogOut, ShieldCheck, X } from 'lucide-react';
+import { CheckCircle2, Cloud, Loader2, LogOut, Mail, Lock, X } from 'lucide-react';
 import type { GoogleAuthState } from '../hooks/useGoogleAuth';
 
 declare global {
@@ -49,6 +49,9 @@ interface GoogleAccountButtonProps {
 
 export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }) => {
   const [showModal, setShowModal] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const gsiBtnRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -77,12 +80,27 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
         });
       })
       .catch(() => {
-        // Ignore script load error; user sees fallback message
+        // Ignore script load error
       });
     return () => {
       cancelled = true;
     };
   }, [showModal, auth.enabled, auth.googleClientId, auth.user, auth.signInWithCredential]);
+
+  const handleEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.trim() || !password || submitting) return;
+    setSubmitting(true);
+    try {
+      const signedIn = await auth.signInWithEmail(email.trim(), password);
+      if (signedIn) {
+        setPassword('');
+        setShowModal(false);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   if (auth.user) {
     return (
@@ -97,13 +115,13 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
         ) : (
           <Cloud className="h-4 w-4 text-emerald-400" />
         )}
-        <span className="hidden sm:inline max-w-[120px] truncate font-medium" title={auth.user.email}>
-          {auth.user.name}
+        <span className="hidden sm:inline max-w-[140px] truncate font-medium" title={auth.user.email}>
+          {auth.user.email || auth.user.name}
         </span>
         <button
           type="button"
           onClick={auth.logout}
-          title="تسجيل الخروج من حساب Google"
+          title="تسجيل الخروج من الحفظ السحابي"
           className="rounded p-0.5 text-slate-400 hover:text-rose-300 cursor-pointer"
         >
           <LogOut className="h-3.5 w-3.5" />
@@ -117,11 +135,11 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
       <button
         type="button"
         onClick={() => setShowModal(true)}
-        title="تسجيل الدخول بحساب Google لحفظ سجلك مرتبطاً بحسابك"
+        title="الحفظ السحابي بحساب Gmail أو أي بريد إلكتروني"
         className="flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-950/40 px-3 py-2 text-xs sm:text-sm font-medium text-sky-200 transition-all hover:bg-sky-900/60 active:scale-95 cursor-pointer"
       >
-        <LogIn className="h-4 w-4 text-sky-300" />
-        <span className="hidden sm:inline">حساب Google</span>
+        <Cloud className="h-4 w-4 text-sky-300" />
+        <span className="hidden sm:inline">الحفظ السحابي</span>
       </button>
 
       {showModal && (
@@ -136,7 +154,7 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
                 <Cloud className="h-4 w-4 text-sky-400" />
-                <span>الحفظ بحساب Google</span>
+                <span>الحفظ السحابي (Cloud Save)</span>
               </div>
               <button
                 type="button"
@@ -150,33 +168,71 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
             <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/20 p-3 text-xs text-emerald-200 leading-relaxed flex items-start gap-2">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400 mt-0.5" />
               <div>
-                <strong>حفظ دائم على جهازك:</strong> حتى بدون تسجيل الدخول، كل أنمي تضيفه يُحفظ <strong>بشكل دائم في ذاكرة جهازك (localStorage)</strong> وليس للجلسة فقط.
+                <strong>حفظ بسيط بدون تعقيد:</strong> سجّل بحساب <strong>Gmail</strong> (أو أي بريد) وكلمة مرور، وسيُحفظ سجلّك تلقائياً ويُسترجع من أي جهاز.
+                {auth.supabaseEnabled ? (
+                  <span className="block mt-1 text-[10px] text-emerald-300">● سحابة Supabase الدائمة متصلة ونشطة.</span>
+                ) : (
+                  <span className="block mt-1 text-[10px] text-slate-400">● محفوظ دائماً على جهازك + خادم الموقع (يدعم سحابة Supabase المجانية عند ربطها).</span>
+                )}
               </div>
             </div>
 
-            {auth.enabled ? (
-              <div className="space-y-3 text-center">
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  سجّل الدخول بحساب Google لحفظ سجلك في ملف معزول خاص بحسابك واسترجاعه تلقائياً عند الدخول.
-                </p>
-                <div className="flex justify-center py-2">
+            <form onSubmit={handleEmailSubmit} className="space-y-3">
+              <div>
+                <label className="mb-1 flex items-center gap-1 text-[11px] text-slate-400">
+                  <Mail className="h-3.5 w-3.5" /> البريد الإلكتروني (Gmail أو أي بريد)
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={e => setEmail(e.target.value)}
+                  placeholder="yourname@gmail.com"
+                  required
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 flex items-center gap-1 text-[11px] text-slate-400">
+                  <Lock className="h-3.5 w-3.5" /> كلمة المرور (6 أحرف على الأقل)
+                </label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  minLength={6}
+                  required
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              {auth.error && (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-2.5 text-xs text-rose-200">
+                  {auth.error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50 cursor-pointer shadow-lg shadow-sky-950/40"
+              >
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Cloud className="h-4 w-4" />}
+                <span>{submitting ? 'جارٍ الدخول والمزامنة...' : 'دخول / إنشاء حساب سحابي'}</span>
+              </button>
+
+              <p className="text-center text-[10px] text-slate-500">
+                إذا كانت أول مرة لهذا البريد سيُنشأ الحساب تلقائياً، وإذا كان مسجلاً من قبل فسيتم استرجاع سجلك مباشرة (الجلسة تبقى 30 يوماً).
+              </p>
+            </form>
+
+            {auth.enabled && (
+              <div className="border-t border-slate-800 pt-3 space-y-2 text-center">
+                <div className="text-[11px] text-slate-400">أو الدخول السريع عبر Google</div>
+                <div className="flex justify-center">
                   <div ref={gsiBtnRef} />
                 </div>
-                {auth.error && (
-                  <p className="text-xs text-rose-300">{auth.error}</p>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-2.5 rounded-xl border border-amber-500/30 bg-amber-950/20 p-3.5 text-xs text-amber-100 leading-relaxed">
-                <div className="flex items-center gap-1.5 font-bold text-amber-300">
-                  <ShieldCheck className="h-4 w-4" />
-                  <span>لتفعيل زر تسجيل الدخول بحساب Google على Render:</span>
-                </div>
-                <ol className="list-decimal list-inside space-y-1 text-[11px] text-slate-300">
-                  <li>افتح Google Cloud Console ← APIs &amp; Services ← Credentials ← Create OAuth Client ID (Web application).</li>
-                  <li>أضف رابط موقعك على Render في <strong>Authorized JavaScript origins</strong>.</li>
-                  <li>انسخ الـ Client ID وأضفه في متغيرات البيئة على Render باسم <code className="text-sky-300">GOOGLE_CLIENT_ID</code>.</li>
-                </ol>
               </div>
             )}
           </div>

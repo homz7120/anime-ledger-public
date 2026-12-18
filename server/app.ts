@@ -15,6 +15,7 @@ import {
   setSessionCookie,
   verifyGoogleIdToken,
 } from './auth';
+import { getSupabaseConfig, loginOrRegisterCloudAccount } from './cloudAccounts';
 
 export async function createApp() {
   const app = express();
@@ -32,12 +33,28 @@ export async function createApp() {
     res.json({
       googleClientId,
       enabled: Boolean(googleClientId),
+      emailCloudEnabled: true,
+      supabaseEnabled: Boolean(getSupabaseConfig()),
       publicEdition: isPublicEdition(),
     });
   });
 
   app.get('/api/auth/me', (req, res) => {
     res.json({ user: getSessionUser(req) });
+  });
+
+  app.post('/api/auth/email', rateLimit({ windowMs: 60_000, max: 20 }), async (req, res) => {
+    try {
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim() : undefined;
+      const { user, created } = await loginOrRegisterCloudAccount(email, password, name);
+      const token = createSessionToken(user);
+      setSessionCookie(res, token);
+      res.json({ user, created });
+    } catch (err: any) {
+      res.status(401).json({ error: err?.message || 'تعذر تسجيل الدخول.' });
+    }
   });
 
   app.post('/api/auth/google', rateLimit({ windowMs: 60_000, max: 20 }), async (req, res) => {

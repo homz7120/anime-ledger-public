@@ -11,9 +11,11 @@ export interface GoogleAuthState {
   user: GoogleAuthUser | null;
   googleClientId: string | null;
   enabled: boolean;
+  supabaseEnabled: boolean;
   publicEdition: boolean;
   loading: boolean;
   error: string | null;
+  signInWithEmail: (email: string, password: string) => Promise<GoogleAuthUser | null>;
   signInWithCredential: (credential: string) => Promise<GoogleAuthUser | null>;
   logout: () => Promise<void>;
 }
@@ -21,6 +23,7 @@ export interface GoogleAuthState {
 export function useGoogleAuth(onToast?: (msg: string) => void): GoogleAuthState {
   const [user, setUser] = useState<GoogleAuthUser | null>(null);
   const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+  const [supabaseEnabled, setSupabaseEnabled] = useState(false);
   const [publicEdition, setPublicEdition] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +40,7 @@ export function useGoogleAuth(onToast?: (msg: string) => void): GoogleAuthState 
         if (cfgRes?.ok) {
           const cfg = await cfgRes.json();
           setGoogleClientId(cfg?.googleClientId || null);
+          setSupabaseEnabled(Boolean(cfg?.supabaseEnabled));
           setPublicEdition(Boolean(cfg?.publicEdition));
         }
         if (meRes?.ok) {
@@ -51,6 +55,37 @@ export function useGoogleAuth(onToast?: (msg: string) => void): GoogleAuthState 
       active = false;
     };
   }, []);
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string): Promise<GoogleAuthUser | null> => {
+      setError(null);
+      try {
+        const res = await fetch('/api/auth/email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: email.trim(), password }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.user) {
+          const msg = data?.error || 'تعذر تسجيل الدخول إلى الحفظ السحابي.';
+          setError(msg);
+          return null;
+        }
+        setUser(data.user);
+        onToast?.(
+          data.created
+            ? `✅ تم إنشاء حسابك السحابي (${data.user.email}) وحفظ سجلك!`
+            : `✅ مرحباً ${data.user.name} — تمت مزامنة سجلك السحابي!`
+        );
+        return data.user;
+      } catch {
+        const msg = 'تعذر الاتصال بالخادم لتسجيل الدخول.';
+        setError(msg);
+        return null;
+      }
+    },
+    [onToast]
+  );
 
   const signInWithCredential = useCallback(
     async (credential: string): Promise<GoogleAuthUser | null> => {
@@ -88,16 +123,18 @@ export function useGoogleAuth(onToast?: (msg: string) => void): GoogleAuthState 
       // ignore
     }
     setUser(null);
-    onToast?.('تم تسجيل الخروج من حساب Google. بياناتك ما زالت محفوظة محلياً على جهازك.');
+    onToast?.('تم تسجيل الخروج. بياناتك ما زالت محفوظة محلياً على جهازك.');
   }, [onToast]);
 
   return {
     user,
     googleClientId,
     enabled: Boolean(googleClientId),
+    supabaseEnabled,
     publicEdition,
     loading,
     error,
+    signInWithEmail,
     signInWithCredential,
     logout,
   };

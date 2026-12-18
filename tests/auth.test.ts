@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createSessionToken, hashUserId, verifySessionToken } from '../server/auth';
+import { hashPassword, verifyPassword } from '../server/cloudAccounts';
 import { getLedgerFilePath } from '../server/ledgerStore';
 
-describe('Google auth session tokens & per-account ledger isolation', () => {
+describe('Cloud Save auth session tokens, password hashing & per-account ledger isolation', () => {
   it('signs and verifies a session token and rejects tampered tokens', () => {
     const token = createSessionToken({
       sub: 'google-user-12345',
@@ -21,7 +22,13 @@ describe('Google auth session tokens & per-account ledger isolation', () => {
     expect(verifySessionToken('invalid.token')).toBeNull();
   });
 
-  it('isolates ledger storage paths per Google user ID', () => {
+  it('hashes and verifies cloud account passwords securely with scrypt', () => {
+    const { salt, hash } = hashPassword('my-secret-pass');
+    expect(verifyPassword('my-secret-pass', salt, hash)).toBe(true);
+    expect(verifyPassword('wrong-password', salt, hash)).toBe(false);
+  });
+
+  it('isolates ledger storage paths per user ID', () => {
     const pathA = getLedgerFilePath('sub-user-A');
     const pathB = getLedgerFilePath('sub-user-B');
     const defaultPath = getLedgerFilePath(null);
