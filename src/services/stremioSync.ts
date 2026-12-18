@@ -1,0 +1,298 @@
+/**
+ * عميل ومحرّك مطابقة مزامنة Stremio (قراءة الحلقات المعلم عليها بـ صح ✓ فقط).
+ * قاعدة صارمة: لا يُنقص أي حلقة ولا يمس الأعمال غير المعلّم عليها في Stremio.
+ */
+import { AnimeCategory, AnimeItem, AnimeStatus } from '../types';
+import { normalizeSearchText } from '../lib/animeList';
+
+export interface StremioWatchedItem {
+  id: string;
+  name: string;
+  type: string;
+  poster: string | null;
+  watchedCount: number;
+  lastWatched: string | null;
+  lastVideoId: string | null;
+}
+
+export interface StremioSyncProposal {
+  animeId: number;
+  animeName: string;
+  animeNameEn: string;
+  poster: string | null;
+  stremioId: string;
+  stremioName: string;
+  currentWatched: number;
+  proposedWatched: number;
+  deltaEpisodes: number;
+  totalEpisodes: number;
+  currentStatus: AnimeStatus;
+  proposedStatus: AnimeStatus;
+  lastWatched: string | null;
+}
+
+export interface StremioNewAnimeProposal {
+  stremioId: string;
+  stremioName: string;
+  anilistId: number;
+  malId: number | null;
+  nameEn: string;
+  nameRomaji: string;
+  watchedEpisodes: number;
+  totalEpisodes: number;
+  episodeMinutes: number | null;
+  format: string | null;
+  rating: number | null;
+  genres: string[];
+  synopsis: string;
+  imageUrl: string | null;
+  proposedStatus: AnimeStatus;
+  proposedCategory: AnimeCategory;
+  lastWatched: string | null;
+}
+
+export interface StremioSyncDiff {
+  proposals: StremioSyncProposal[];
+  newAnimeProposals: StremioNewAnimeProposal[];
+  unchangedMatchedCount: number;
+  unmatchedWatched: StremioWatchedItem[];
+}
+
+export async function stremioLogin(email: string, password: string): Promise<{ authKey: string; email: string }> {
+  const res = await fetch('/api/stremio/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: email.trim(), password }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || 'تعذر تسجيل الدخول إلى Stremio.');
+  }
+  return { authKey: data.authKey, email: data.email || email.trim() };
+}
+
+export async function fetchStremioWatched(authKey: string): Promise<{ items: StremioWatchedItem[]; syncedAt: string }> {
+  const res = await fetch('/api/stremio/library', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ authKey: authKey.trim() }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || 'تعذر جلب مكتبة Stremio.');
+  }
+  return {
+    items: Array.isArray(data?.items) ? data.items : [],
+    syncedAt: typeof data?.syncedAt === 'string' ? data.syncedAt : new Date().toISOString(),
+  };
+}
+
+function matchAnimeForStremioItem(stremio: StremioWatchedItem, animeList: AnimeItem[]): AnimeItem | null {
+  const rawId = (stremio.id || '').toLowerCase();
+  const malMatch = rawId.match(/^mal:(\d+)$/);
+  if (malMatch) {
+    const malId = Number(malMatch[1]);
+    const found = animeList.find(a => a.category !== 'secret' && a.malId === malId);
+    if (found) return found;
+  }
+  const anilistMatch = rawId.match(/^anilist:(\d+)$/);
+  if (anilistMatch) {
+    const anilistId = Number(anilistMatch[1]);
+    const found = animeList.find(a => a.category !== 'secret' && a.anilistId === anilistId);
+    if (found) return found;
+  }
+
+  const target = normalizeSearchText(stremio.name);
+  if (!target || target.length < 2) return null;
+
+  // 1. Exact normalized title match
+  for (const anime of animeList) {
+    if (anime.category === 'secret') continue;
+    const en = normalizeSearchText(anime.nameEn);
+    const ar = normalizeSearchText(anime.name);
+    if ((en && en === target) || (ar && ar === target)) {
+      return anime;
+    }
+  }
+
+  // 2. High-confidence containment match (avoid very short false positives)
+  if (target.length >= 5) {
+    let best: AnimeItem | null = null;
+    let bestDiff = Infinity;
+    for (const anime of animeList) {
+      if (anime.category === 'secret') continue;
+      const candidates = [normalizeSearchText(anime.nameEn), normalizeSearchText(anime.name)].filter(
+        c => c.length >= 5
+      );
+      for (const cand of candidates) {
+        if (cand.includes(target) || target.includes(cand)) {
+          const diff = Math.abs(cand.length - target.length);
+          const ratio = Math.min(cand.length, target.length) / Math.max(cand.length, target.length);
+          if (ratio >= 0.65 && diff < bestDiff) {
+            best = anime;
+            bestDiff = diff;
+          }
+        }
+      }
+    }
+    if (best) return best;
+  }
+
+  return null;
+}
+
+/**
+ * مقارنة مكتبة Stremio (المعلّم عليها بـ صح فقط) مع سجل المستخدم.
+ * لا يقترح أي تعديل إلا إذا زاد عدد الحلقات المشاهدة في Stremio عن السجل الحالي.
+ */
+export function buildStremioSyncDiff(
+  stremioItems: StremioWatchedItem[],
+  animeList: AnimeItem[]
+): StremioSyncDiff {
+  const proposalsByAnimeId = new Map<number, StremioSyncProposal>();
+  const matchedAnimeIds = new Set<number>();
+  const unmatchedWatched: StremioWatchedItem[] = [];
+
+  for (const item of stremioItems) {
+    if (!item || item.watchedCount <= 0) continue;
+    const matched = matchAnimeForStremioItem(item, animeList);
+    if (!matched) {
+      unmatchedWatched.push(item);
+      continue;
+    }
+
+    matchedAnimeIds.add(matched.id);
+    const currentWatched = Math.max(0, Number(matched.watchedEps) || 0);
+    const totalEpisodes = Math.max(0, Number(matched.episodes) || 0);
+    const cappedWatched =
+      totalEpisodes > 0 ? Math.min(totalEpisodes, item.watchedCount) : item.watchedCount;
+
+    if (cappedWatched <= currentWatched) continue;
+
+    const existing = proposalsByAnimeId.get(matched.id);
+    if (existing && existing.proposedWatched >= cappedWatched) continue;
+
+    const proposedStatus: AnimeStatus =
+      totalEpisodes > 0 && cappedWatched >= totalEpisodes ? 'done' : 'watching';
+
+    proposalsByAnimeId.set(matched.id, {
+      animeId: matched.id,
+      animeName: matched.name,
+      animeNameEn: matched.nameEn || matched.name,
+      poster: matched.imageUrl || item.poster || null,
+      stremioId: item.id,
+      stremioName: item.name,
+      currentWatched,
+      proposedWatched: cappedWatched,
+      deltaEpisodes: cappedWatched - currentWatched,
+      totalEpisodes,
+      currentStatus: matched.status,
+      proposedStatus,
+      lastWatched: item.lastWatched,
+    });
+  }
+
+  const proposals = Array.from(proposalsByAnimeId.values()).sort(
+    (a, b) => b.deltaEpisodes - a.deltaEpisodes
+  );
+  const unchangedMatchedCount = Math.max(0, matchedAnimeIds.size - proposals.length);
+
+  return {
+    proposals,
+    newAnimeProposals: [],
+    unchangedMatchedCount,
+    unmatchedWatched,
+  };
+}
+
+function inferCategoryFromGenres(genres: string[]): AnimeCategory {
+  const gText = genres.join(' ').toLowerCase();
+  if (/psychological|mystery|horror|thriller/.test(gText)) return 'psychological';
+  if (/romance|slice of life|music/.test(gText)) return 'romance';
+  if (/drama|historical|mecha|sci-fi/.test(gText)) return 'heavy';
+  return 'action';
+}
+
+/**
+ * يستعلم من الخادم عن العناصر المعلّمة بصح وغير الموجودة في السجل، ويعيد الأنميات المؤكدة عبر AniList فقط
+ * مع استبعاد المسلسلات/الأفلام غير الأنمي ومنع أي تكرار مع السجل الحالي.
+ */
+export async function resolveNewAnimeFromStremio(
+  unmatchedWatched: StremioWatchedItem[],
+  animeList: AnimeItem[]
+): Promise<StremioNewAnimeProposal[]> {
+  if (!unmatchedWatched.length) return [];
+  try {
+    const res = await fetch('/api/stremio/resolve-anime', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: unmatchedWatched }),
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const rawList: any[] = Array.isArray(data?.animeItems) ? data.animeItems : [];
+
+    const existingAnilist = new Set(animeList.map(a => a.anilistId).filter(Boolean));
+    const existingMal = new Set(animeList.map(a => a.malId).filter(Boolean));
+    const existingNames = new Set(
+      animeList
+        .flatMap(a => [normalizeSearchText(a.nameEn), normalizeSearchText(a.name)])
+        .filter(Boolean)
+    );
+
+    const results: StremioNewAnimeProposal[] = [];
+    for (const item of rawList) {
+      if (!item || !item.anilistId) continue;
+      if (existingAnilist.has(item.anilistId)) continue;
+      if (item.malId && existingMal.has(item.malId)) continue;
+      const normEn = normalizeSearchText(item.nameEn);
+      const normRomaji = normalizeSearchText(item.nameRomaji);
+      if ((normEn && existingNames.has(normEn)) || (normRomaji && existingNames.has(normRomaji))) {
+        continue;
+      }
+
+      const totalEpisodes = Math.max(0, Number(item.episodes) || 0);
+      const rawWatched = Math.max(1, Number(item.watchedCount) || 1);
+      const watchedEpisodes = totalEpisodes > 0 ? Math.min(totalEpisodes, rawWatched) : rawWatched;
+      const proposedStatus: AnimeStatus =
+        totalEpisodes > 0 && watchedEpisodes >= totalEpisodes ? 'done' : 'watching';
+      const genres: string[] = Array.isArray(item.genres) ? item.genres : [];
+
+      results.push({
+        stremioId: item.stremioId,
+        stremioName: item.stremioName,
+        anilistId: Number(item.anilistId),
+        malId: item.malId ? Number(item.malId) : null,
+        nameEn: item.nameEn || item.nameRomaji || item.stremioName,
+        nameRomaji: item.nameRomaji || item.nameEn || item.stremioName,
+        watchedEpisodes,
+        totalEpisodes,
+        episodeMinutes: item.episodeMinutes ?? null,
+        format: item.format ?? null,
+        rating: item.rating ?? null,
+        genres,
+        synopsis: item.synopsis || 'تمت الإضافة من مزامنة Stremio (مُتحقق عبر AniList).',
+        imageUrl: item.imageUrl ?? null,
+        proposedStatus,
+        proposedCategory: inferCategoryFromGenres(genres),
+        lastWatched: item.lastWatched ?? null,
+      });
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+/** بصمة مختصرة لحزمة التعديلات المقترحة حتى لا يُسأل المستخدم مرتين عن نفس التعديلات */
+export function buildStremioDiffFingerprint(diff: StremioSyncDiff): string {
+  const upd = diff.proposals
+    .map(p => `u:${p.animeId}:${p.proposedWatched}`)
+    .sort()
+    .join(',');
+  const add = diff.newAnimeProposals
+    .map(n => `a:${n.anilistId}:${n.watchedEpisodes}`)
+    .sort()
+    .join(',');
+  return `${upd}|${add}`;
+}

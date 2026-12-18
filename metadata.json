@@ -1,0 +1,6 @@
+{
+  "name": "Anime Dashboard",
+  "description": "لوحة تحكم لمتابعة الأنمي مع مساعد ذكي والربط المباشر مع Jikan API للتعرف التلقائي على البيانات",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

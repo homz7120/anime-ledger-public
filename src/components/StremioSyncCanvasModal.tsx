@@ -1,0 +1,678 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  KeyRound,
+  Layers,
+  Loader2,
+  LogOut,
+  PlusCircle,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Tv,
+  X,
+} from 'lucide-react';
+import { AnimeItem } from '../types';
+import { CATEGORY_COLORS, STATUSES } from '../data/constants';
+import {
+  buildStremioDiffFingerprint,
+  buildStremioSyncDiff,
+  fetchStremioWatched,
+  resolveNewAnimeFromStremio,
+  stremioLogin,
+  StremioNewAnimeProposal,
+  StremioSyncDiff,
+  StremioSyncProposal,
+} from '../services/stremioSync';
+
+export const STREMIO_AUTH_KEY_STORAGE = 'stremio_session_auth_key_v1';
+export const STREMIO_EMAIL_STORAGE = 'stremio_session_email_v1';
+export const STREMIO_DISMISSED_FP_STORAGE = 'stremio_dismissed_diff_fp_v1';
+
+interface StremioSyncCanvasModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  animeList: AnimeItem[];
+  onApplyProposals: (
+    updates: StremioSyncProposal[],
+    newAnimes: StremioNewAnimeProposal[]
+  ) => Promise<void> | void;
+  initialDiff?: StremioSyncDiff | null;
+  onDiffUpdated?: (diff: StremioSyncDiff | null) => void;
+}
+
+export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
+  isOpen,
+  onClose,
+  animeList,
+  onApplyProposals,
+  initialDiff = null,
+  onDiffUpdated,
+}) => {
+  const [authKey, setAuthKey] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem(STREMIO_AUTH_KEY_STORAGE) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [accountEmail, setAccountEmail] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem(STREMIO_EMAIL_STORAGE) || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const [loginMode, setLoginMode] = useState<'credentials' | 'authKey'>('credentials');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [keyInput, setKeyInput] = useState('');
+
+  const [loading, setLoading] = useState(false);
+  const [resolvingAnime, setResolvingAnime] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [diff, setDiff] = useState<StremioSyncDiff | null>(initialDiff);
+  const [selectedUpdateIds, setSelectedUpdateIds] = useState<Set<number>>(new Set());
+  const [selectedNewIds, setSelectedNewIds] = useState<Set<number>>(new Set());
+  const [showIgnoredNonAnime, setShowIgnoredNonAnime] = useState(false);
+
+  useEffect(() => {
+    if (initialDiff) {
+      setDiff(initialDiff);
+      setSelectedUpdateIds(new Set(initialDiff.proposals.map(p => p.animeId)));
+      setSelectedNewIds(new Set(initialDiff.newAnimeProposals.map(n => n.anilistId)));
+    }
+  }, [initialDiff]);
+
+  if (!isOpen) return null;
+
+  const persistSession = (nextKey: string, nextEmail: string) => {
+    setAuthKey(nextKey);
+    setAccountEmail(nextEmail);
+    try {
+      if (nextKey) {
+        sessionStorage.setItem(STREMIO_AUTH_KEY_STORAGE, nextKey);
+        if (nextEmail) sessionStorage.setItem(STREMIO_EMAIL_STORAGE, nextEmail);
+      } else {
+        sessionStorage.removeItem(STREMIO_AUTH_KEY_STORAGE);
+        sessionStorage.removeItem(STREMIO_EMAIL_STORAGE);
+        sessionStorage.removeItem(STREMIO_DISMISSED_FP_STORAGE);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const rememberDismissedDiff = (currentDiff: StremioSyncDiff | null) => {
+    if (!currentDiff) return;
+    try {
+      const fp = buildStremioDiffFingerprint(currentDiff);
+      if (fp && fp !== '|') {
+        sessionStorage.setItem(STREMIO_DISMISSED_FP_STORAGE, fp);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const runSync = async (activeKey: string) => {
+    setLoading(true);
+    setResolvingAnime(false);
+    setError(null);
+    try {
+      const { items, syncedAt } = await fetchStremioWatched(activeKey);
+      const baseDiff = buildStremioSyncDiff(items, animeList);
+      setDiff(baseDiff);
+      setSelectedUpdateIds(new Set(baseDiff.proposals.map(p => p.animeId)));
+      setSelectedNewIds(new Set());
+      setLastSyncedAt(syncedAt);
+      onDiffUpdated?.(baseDiff);
+      setLoading(false);
+
+      if (baseDiff.unmatchedWatched.length > 0) {
+        setResolvingAnime(true);
+        const verifiedNewAnime = await resolveNewAnimeFromStremio(baseDiff.unmatchedWatched, animeList);
+        const verifiedStremioIds = new Set(verifiedNewAnime.map(n => n.stremioId));
+        const remainingNonAnime = baseDiff.unmatchedWatched.filter(u => !verifiedStremioIds.has(u.id));
+        const enrichedDiff: StremioSyncDiff = {
+          ...baseDiff,
+          newAnimeProposals: verifiedNewAnime,
+          unmatchedWatched: remainingNonAnime,
+        };
+        setDiff(enrichedDiff);
+        setSelectedNewIds(new Set(verifiedNewAnime.map(n => n.anilistId)));
+        onDiffUpdated?.(enrichedDiff);
+        setResolvingAnime(false);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'تعذر جلب البيانات من Stremio.');
+      setLoading(false);
+      setResolvingAnime(false);
+    }
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (loginMode === 'authKey') {
+      const cleanKey = keyInput.trim();
+      if (cleanKey.length < 10) {
+        setError('يرجى إدخال مفتاح جلسة Stremio (authKey) صالح.');
+        return;
+      }
+      persistSession(cleanKey, 'جلسة مفتاح Stremio');
+      setKeyInput('');
+      await runSync(cleanKey);
+      return;
+    }
+
+    if (!emailInput.trim() || !passwordInput) {
+      setError('يرجى إدخال البريد الإلكتروني وكلمة المرور.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const session = await stremioLogin(emailInput.trim(), passwordInput);
+      setPasswordInput('');
+      persistSession(session.authKey, session.email);
+      await runSync(session.authKey);
+    } catch (err: any) {
+      setError(err?.message || 'فشل تسجيل الدخول إلى Stremio.');
+      setLoading(false);
+    }
+  };
+
+  const handleLogout = () => {
+    persistSession('', '');
+    setDiff(null);
+    setSelectedUpdateIds(new Set());
+    setSelectedNewIds(new Set());
+    setError(null);
+    setLastSyncedAt(null);
+    onDiffUpdated?.(null);
+  };
+
+  const toggleUpdateItem = (animeId: number) => {
+    setSelectedUpdateIds(prev => {
+      const next = new Set(prev);
+      if (next.has(animeId)) next.delete(animeId);
+      else next.add(animeId);
+      return next;
+    });
+  };
+
+  const toggleNewItem = (anilistId: number) => {
+    setSelectedNewIds(prev => {
+      const next = new Set(prev);
+      if (next.has(anilistId)) next.delete(anilistId);
+      else next.add(anilistId);
+      return next;
+    });
+  };
+
+  const proposals = diff?.proposals ?? [];
+  const newAnimeProposals = diff?.newAnimeProposals ?? [];
+  const totalProposalsCount = proposals.length + newAnimeProposals.length;
+  const selectedUpdatesCount = proposals.filter(p => selectedUpdateIds.has(p.animeId)).length;
+  const selectedNewCount = newAnimeProposals.filter(n => selectedNewIds.has(n.anilistId)).length;
+  const totalSelectedCount = selectedUpdatesCount + selectedNewCount;
+
+  const toggleAll = () => {
+    if (!diff) return;
+    if (totalSelectedCount === totalProposalsCount) {
+      setSelectedUpdateIds(new Set());
+      setSelectedNewIds(new Set());
+    } else {
+      setSelectedUpdateIds(new Set(proposals.map(p => p.animeId)));
+      setSelectedNewIds(new Set(newAnimeProposals.map(n => n.anilistId)));
+    }
+  };
+
+  const handleDismiss = () => {
+    rememberDismissedDiff(diff);
+    onClose();
+  };
+
+  const handleApply = async () => {
+    if (!diff || applying) return;
+    const chosenUpdates = proposals.filter(p => selectedUpdateIds.has(p.animeId));
+    const chosenNew = newAnimeProposals.filter(n => selectedNewIds.has(n.anilistId));
+    if (chosenUpdates.length === 0 && chosenNew.length === 0) return;
+
+    setApplying(true);
+    try {
+      await onApplyProposals(chosenUpdates, chosenNew);
+      const remainingUpdates = proposals.filter(p => !selectedUpdateIds.has(p.animeId));
+      const remainingNew = newAnimeProposals.filter(n => !selectedNewIds.has(n.anilistId));
+      const updatedDiff: StremioSyncDiff = {
+        ...diff,
+        proposals: remainingUpdates,
+        newAnimeProposals: remainingNew,
+        unchangedMatchedCount: diff.unchangedMatchedCount + chosenUpdates.length + chosenNew.length,
+      };
+      setDiff(updatedDiff);
+      setSelectedUpdateIds(new Set(remainingUpdates.map(p => p.animeId)));
+      setSelectedNewIds(new Set(remainingNew.map(n => n.anilistId)));
+      onDiffUpdated?.(updatedDiff);
+      rememberDismissedDiff(updatedDiff);
+      if (remainingUpdates.length === 0 && remainingNew.length === 0) {
+        onClose();
+      }
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const isConnected = Boolean(authKey);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm dir-rtl"
+      onClick={handleDismiss}
+    >
+      <div
+        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-indigo-500/35 bg-slate-950 shadow-2xl"
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-slate-800 bg-gradient-to-l from-indigo-950/60 via-slate-900 to-slate-950 px-5 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-500/40 bg-indigo-950/70 text-indigo-300">
+              <Tv className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-slate-100 flex items-center gap-2">
+                لوحة المعاينة والتأكيد — Stremio Canvas
+                {isConnected && (
+                  <span className="rounded-full border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+                    متصل بالجلسة
+                  </span>
+                )}
+              </h2>
+              <p className="mt-0.5 text-[11px] text-slate-400">
+                يقرأ الأنميات والحلقات المعلّمة بـ صح ✓ فقط (يستبعد المسلسلات والأفلام غير الأنمي تلقائياً عبر AniList).
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleDismiss}
+            aria-label="إغلاق"
+            className="rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 hover:text-white cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {/* Safety Rule Banner */}
+          <div className="flex items-start gap-2.5 rounded-xl border border-indigo-500/25 bg-indigo-950/25 p-3 text-[11px] text-indigo-200 leading-relaxed">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-indigo-400 mt-0.5" />
+            <div>
+              <strong>قاعدة الأمان:</strong> المزامنة تعتمد حصرياً على علامة <strong>صح ✓</strong> في مكتبة Stremio (حتى بدون تشغيل الفيديو). لا تُضاف إلا <strong>الأنميات المؤكدة عبر AniList</strong>، ولا يُنقص أو يتغيّر أي عمل غير معلّم، وتظهر لك شاشة التأكيد مرة واحدة لكل تحديث جديد.
+            </div>
+          </div>
+
+          {/* Connection Section */}
+          {!isConnected ? (
+            <form onSubmit={handleLogin} className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+              <div className="flex items-center gap-2 border-b border-slate-800 pb-2.5">
+                <button
+                  type="button"
+                  onClick={() => setLoginMode('credentials')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                    loginMode === 'credentials'
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-950 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  حساب Stremio (إيميل وكلمة مرور)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLoginMode('authKey')}
+                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                    loginMode === 'authKey'
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-950 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <KeyRound className="h-3.5 w-3.5" /> مفتاح الجلسة (authKey)
+                </button>
+              </div>
+
+              {loginMode === 'credentials' ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-slate-400">البريد الإلكتروني في Stremio</label>
+                    <input
+                      type="email"
+                      value={emailInput}
+                      onChange={e => setEmailInput(e.target.value)}
+                      placeholder="name@example.com"
+                      required
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-slate-400">كلمة المرور</label>
+                    <input
+                      type="password"
+                      value={passwordInput}
+                      onChange={e => setPasswordInput(e.target.value)}
+                      placeholder="••••••••"
+                      required
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="mb-1 block text-[11px] text-slate-400">مفتاح الجلسة (authKey)</label>
+                  <input
+                    type="password"
+                    value={keyInput}
+                    onChange={e => setKeyInput(e.target.value)}
+                    placeholder="ألصق authKey الخاص بحساب Stremio..."
+                    required
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-[10px] text-slate-500">
+                  يُحفظ مفتاح الجلسة في sessionStorage لهذا التبويب فقط ولا يُخزّن على الخادم.
+                </span>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
+                >
+                  {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Tv className="h-3.5 w-3.5" />}
+                  <span>{loading ? 'جارٍ الاتصال والفحص...' : 'تسجيل الدخول وفحص الجديد'}</span>
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-3">
+              <div className="text-xs text-slate-300">
+                <span className="text-slate-500">الحساب المرتبط: </span>
+                <strong className="text-slate-100">{accountEmail || 'حساب Stremio'}</strong>
+                {lastSyncedAt && (
+                  <span className="mr-2 text-[10px] text-slate-500">
+                    · آخر فحص: {new Date(lastSyncedAt).toLocaleTimeString('ar')}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => runSync(authKey)}
+                  disabled={loading || resolvingAnime}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-950/60 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-900/70 disabled:opacity-50 cursor-pointer"
+                >
+                  {loading || resolvingAnime ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  <span>{resolvingAnime ? 'جارٍ فلترة الأنميات...' : 'فحص الجديد الآن'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-950/40 px-2.5 py-1.5 text-xs text-rose-300 hover:bg-rose-900/50 cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>فصل</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {error && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200">
+              {error}
+            </div>
+          )}
+
+          {resolvingAnime && (
+            <div className="flex items-center gap-2 rounded-xl border border-cyan-500/30 bg-cyan-950/20 px-3.5 py-2.5 text-xs text-cyan-200">
+              <Loader2 className="h-4 w-4 animate-spin text-cyan-400 shrink-0" />
+              <span>جارٍ التحقق عبر AniList لفرز الأنميات الجديدة فقط واستبعاد الأعمال غير الأنمي...</span>
+            </div>
+          )}
+
+          {/* Review Canvas */}
+          {diff && (
+            <div className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+              {totalProposalsCount > 0 ? (
+                <>
+                  {/* Unified Question Header */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-amber-300 flex items-center gap-1.5">
+                        <Sparkles className="h-4 w-4" />
+                        هل تريد تطبيق هذه التعديلات الجديدة من Stremio على سجلك؟
+                      </h3>
+                      <p className="mt-0.5 text-[11px] text-slate-400">
+                        {proposals.length > 0 ? `${proposals.length} تحديث حلقات لأعمال موجودة` : ''}
+                        {proposals.length > 0 && newAnimeProposals.length > 0 ? ' · ' : ''}
+                        {newAnimeProposals.length > 0 ? `${newAnimeProposals.length} أنمي جديد معلّم بصح ✓` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={toggleAll}
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      {totalSelectedCount === totalProposalsCount ? 'إلغاء تحديد الكل' : 'تحديد الكل'}
+                    </button>
+                  </div>
+
+                  {/* Section 1: Episode Updates for Existing Anime */}
+                  {proposals.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-300">
+                        <Layers className="h-3.5 w-3.5" />
+                        <span>تحديث حلقات أنميات موجودة في سجلك ({proposals.length})</span>
+                      </div>
+                      <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                        {proposals.map(p => {
+                          const checked = selectedUpdateIds.has(p.animeId);
+                          const prevStatus = STATUSES[p.currentStatus]?.label || p.currentStatus;
+                          const nextStatus = STATUSES[p.proposedStatus]?.label || p.proposedStatus;
+                          return (
+                            <label
+                              key={p.animeId}
+                              className={`flex items-center gap-3 rounded-xl border p-3 transition cursor-pointer ${
+                                checked
+                                  ? 'border-indigo-500/50 bg-indigo-950/25'
+                                  : 'border-slate-800 bg-slate-950/50 opacity-65'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleUpdateItem(p.animeId)}
+                                className="h-4 w-4 accent-indigo-500 cursor-pointer shrink-0"
+                              />
+                              {p.poster && (
+                                <img
+                                  src={p.poster}
+                                  alt={p.animeName}
+                                  referrerPolicy="no-referrer"
+                                  className="h-14 w-10 rounded-md object-cover border border-slate-800 shrink-0"
+                                />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-xs font-bold text-slate-100">{p.animeName}</div>
+                                <div className="truncate text-[10px] text-slate-400">
+                                  {p.animeNameEn} · Stremio: <span className="text-indigo-300">{p.stremioName}</span>
+                                </div>
+                                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+                                  <span className="rounded bg-slate-900 px-2 py-0.5 font-mono text-slate-400">
+                                    الحالي: {p.currentWatched}/{p.totalEpisodes || '؟'}
+                                  </span>
+                                  <span className="text-slate-500">←</span>
+                                  <span className="rounded bg-emerald-950/60 border border-emerald-500/30 px-2 py-0.5 font-mono font-bold text-emerald-300">
+                                    الجديد: {p.proposedWatched}/{p.totalEpisodes || '؟'} (+{p.deltaEpisodes})
+                                  </span>
+                                  {p.currentStatus !== p.proposedStatus && (
+                                    <span className="rounded bg-purple-950/60 border border-purple-500/30 px-2 py-0.5 text-[10px] text-purple-200">
+                                      {prevStatus} ← {nextStatus}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Section 2: New Verified Anime-Only Proposals */}
+                  {newAnimeProposals.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-300">
+                        <PlusCircle className="h-3.5 w-3.5" />
+                        <span>أنميات جديدة معلّمة بصح ✓ في Stremio — مُتحقق منها عبر AniList ({newAnimeProposals.length})</span>
+                      </div>
+                      <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                        {newAnimeProposals.map(item => {
+                          const checked = selectedNewIds.has(item.anilistId);
+                          const statusLabel = STATUSES[item.proposedStatus]?.label || item.proposedStatus;
+                          const catLabel = CATEGORY_COLORS[item.proposedCategory]?.label || item.proposedCategory;
+                          return (
+                            <label
+                              key={item.anilistId}
+                              className={`flex items-center gap-3 rounded-xl border p-3 transition cursor-pointer ${
+                                checked
+                                  ? 'border-emerald-500/50 bg-emerald-950/20'
+                                  : 'border-slate-800 bg-slate-950/50 opacity-65'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleNewItem(item.anilistId)}
+                                className="h-4 w-4 accent-emerald-500 cursor-pointer shrink-0"
+                              />
+                              {item.imageUrl && (
+                                <img
+                                  src={item.imageUrl}
+                                  alt={item.nameEn}
+                                  referrerPolicy="no-referrer"
+                                  className="h-16 w-11 rounded-md object-cover border border-slate-800 shrink-0"
+                                />
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="truncate text-xs font-bold text-slate-100">{item.nameEn}</span>
+                                  <span className="rounded bg-cyan-950/70 border border-cyan-500/30 px-1.5 py-0.5 text-[9px] text-cyan-300">
+                                    أنمي مؤكد · AniList
+                                  </span>
+                                  {item.format && (
+                                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-300">
+                                      {item.format}
+                                    </span>
+                                  )}
+                                </div>
+                                {item.nameRomaji !== item.nameEn && (
+                                  <div className="truncate text-[10px] text-slate-400">{item.nameRomaji}</div>
+                                )}
+                                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+                                  <span className="rounded bg-emerald-950/60 border border-emerald-500/30 px-2 py-0.5 font-mono font-bold text-emerald-300">
+                                    ✓ {item.watchedEpisodes}/{item.totalEpisodes || '؟'} حلقة
+                                  </span>
+                                  <span className="rounded bg-purple-950/60 border border-purple-500/30 px-2 py-0.5 text-[10px] text-purple-200">
+                                    {statusLabel}
+                                  </span>
+                                  <span className="rounded bg-slate-800/80 px-2 py-0.5 text-[10px] text-slate-300">
+                                    التصنيف: {catLabel}
+                                  </span>
+                                  {item.rating !== null && (
+                                    <span className="text-[10px] font-semibold text-amber-300">
+                                      ★ {item.rating.toFixed(1)}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : !resolvingAnime ? (
+                <div className="flex items-center gap-2.5 py-4 text-xs text-emerald-300">
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+                  <div>
+                    <div className="font-bold">سجلك محدّث بالكامل!</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      تمت مطابقة {diff.unchangedMatchedCount} أنمي في Stremio ولا توجد حلقات أو أنميات جديدة معلّمة بصح ✓.
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {diff.unmatchedWatched.length > 0 && !resolvingAnime && (
+                <div className="border-t border-slate-800 pt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowIgnoredNonAnime(v => !v)}
+                    className="text-[11px] text-slate-500 hover:text-slate-300 cursor-pointer"
+                  >
+                    {showIgnoredNonAnime ? '▾ إخفاء' : '▸ عرض'} الأعمال المستبعدة (غير أنمي أو غير مطابقة في AniList: {diff.unmatchedWatched.length})
+                  </button>
+                  {showIgnoredNonAnime && (
+                    <ul className="mt-2 max-h-32 overflow-y-auto space-y-1 text-[11px] text-slate-500">
+                      {diff.unmatchedWatched.slice(0, 40).map(u => (
+                        <li key={u.id} className="flex items-center justify-between rounded bg-slate-950/60 px-2.5 py-1">
+                          <span className="truncate">{u.name}</span>
+                          <span className="font-mono text-[10px] shrink-0 mr-2">✓ {u.watchedCount}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/80 px-5 py-3.5">
+          <button
+            type="button"
+            onClick={handleDismiss}
+            className="rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+          >
+            {totalProposalsCount > 0 ? 'تجاهل هذه التعديلات (لا تسألني عنها مجدداً)' : 'إغلاق'}
+          </button>
+          {totalProposalsCount > 0 && (
+            <button
+              type="button"
+              onClick={handleApply}
+              disabled={totalSelectedCount === 0 || applying}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-40 cursor-pointer shadow-lg shadow-emerald-900/30"
+            >
+              {applying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+              <span>تطبيق التعديلات المحددة ({totalSelectedCount})</span>
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

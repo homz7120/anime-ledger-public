@@ -1,0 +1,422 @@
+/**
+ * حالة السجل وكل عمليات التعديل (إضافة، تقدم، حالة، تقييم، تصنيف، حذف، مواسم).
+ *
+ * ملاحظة إصلاح: الدوال التي ترجع نتيجة (مثل تحديث التقدم من المساعد) كانت تقرأ
+ * النتيجة من داخل setState updater، وهذا لا يُنفَّذ فوراً في React 18+ فكانت ترجع null
+ * أحياناً ولا يظهر التنبيه. الآن نحسب القائمة الجديدة من ref متزامن ثم نحفظها.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimeItem, AnimeSeasonProgress, AnimeStatus, SeasonInfo } from '../types';
+import { INITIAL_ANIME_DATA } from '../data/initialAnime';
+import { applyVerifiedEpisodeAudits } from '../data/episodeAudits';
+import { CATEGORY_COLORS } from '../data/constants';
+import {
+  DELETED_KEY,
+  STORAGE_KEY,
+  applyOneTimeMigrations,
+  forgetDeleted,
+  isDeleted,
+  loadDeletedTitles,
+  loadSavedList,
+  markMigrationsDone,
+  rememberDeleted,
+  safeGet,
+  safeRemove,
+  safeSet,
+  saveList,
+} from '../lib/storage';
+import {
+  applyProgress,
+  applySeasonInfo,
+  findAnimeIndex,
+  mergeInitialItems,
+  parseCategory,
+  reconcileSeasonProgress,
+  sanitizeAndDeduplicate,
+  syncKnownMetadataCorrections,
+} from '../lib/animeList';
+
+export type NewAnime = Omit<AnimeItem, 'id'>;
+
+const LEDGER_UPDATED_AT_KEY = 'anime_dashboard_ledger_updated_at_v1';
+const METADATA_SYNC_KEY = 'anime_dashboard_metadata_sync_v15_4';
+
+function loadInitialState(): AnimeItem[] {
+  const saved = loadSavedList();
+  if (saved) {
+    const migrated = applyOneTimeMigrations(saved);
+    const deleted = loadDeletedTitles();
+    const merged = mergeInitialItems(migrated, INITIAL_ANIME_DATA, item => isDeleted(item, deleted));
+    const corrected = applyVerifiedEpisodeAudits(merged);
+    const shouldSyncMetadata = safeGet(METADATA_SYNC_KEY) !== 'true';
+    const synced = shouldSyncMetadata ? syncKnownMetadataCorrections(corrected, INITIAL_ANIME_DATA) : corrected;
+    if (shouldSyncMetadata) safeSet(METADATA_SYNC_KEY, 'true');
+    return sanitizeAndDeduplicate(synced, INITIAL_ANIME_DATA);
+  }
+  // بداية جديدة: لا توجد بيانات قديمة تحتاج ترحيل
+  markMigrationsDone();
+  safeSet(METADATA_SYNC_KEY, 'true');
+  const corrected = applyVerifiedEpisodeAudits(INITIAL_ANIME_DATA);
+  return sanitizeAndDeduplicate(corrected, corrected);
+}
+
+export type SyncStatus = 'idle' | 'saving' | 'saved' | 'offline';
+
+export function useAnimeLedger(authUserId: string | null = null) {
+  const [animeList, setAnimeList] = useState<AnimeItem[]>(loadInitialState);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() => safeGet(LEDGER_UPDATED_AT_KEY));
+  const listRef = useRef(animeList);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hydratedFromServer = useRef(false);
+  const skipNextServerPush = useRef(false);
+
+  useEffect(() => {
+    saveList(animeList);
+    if (!hydratedFromServer.current) return;
+    if (skipNextServerPush.current) {
+      skipNextServerPush.current = false;
+      return;
+    }
+    const updatedAt = new Date().toISOString();
+    safeSet(LEDGER_UPDATED_AT_KEY, updatedAt);
+    setSyncStatus('saving');
+    if (syncTimer.current) clearTimeout(syncTimer.current);
+    syncTimer.current = setTimeout(() => {
+      fetch('/api/ledger', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ animeList, updatedAt }),
+      })
+        .then(res => {
+          if (res.ok) {
+            setSyncStatus('saved');
+            setLastSyncedAt(updatedAt);
+          } else {
+            setSyncStatus('offline');
+          }
+        })
+        .catch(() => setSyncStatus('offline'));
+    }, 500);
+  }, [animeList]);
+
+  useEffect(() => {
+    let active = true;
+    hydratedFromServer.current = false;
+    const syncInitial = async () => {
+      try {
+        const res = await fetch('/api/ledger');
+        if (!res.ok || !active) {
+          if (active) setSyncStatus('offline');
+          hydratedFromServer.current = true;
+          return;
+        }
+        const data = await res.json();
+        if (!active) return;
+
+        // في النسخة العامة بدون تسجيل دخول Google: البيانات محفوظة محلياً على جهاز المستخدم فقط
+        if (data?.scope === 'local-only') {
+          setSyncStatus('saved');
+          hydratedFromServer.current = true;
+          return;
+        }
+
+        const serverList = Array.isArray(data?.animeList) && data.animeList.length > 0 ? data.animeList : null;
+        const serverTime = typeof data?.updatedAt === 'string' ? Date.parse(data.updatedAt) : 0;
+        const localRaw = safeGet(LEDGER_UPDATED_AT_KEY);
+        const localTime = localRaw ? Date.parse(localRaw) : 0;
+
+        // عند تسجيل الدخول بحساب Google مع وجود سجل محفوظ للحساب، نعطيه الأولوية إذا كان أحدث أو السجل المحلي فارغاً
+        const shouldPreferServer =
+          Boolean(serverList) &&
+          (!localTime || serverTime > localTime || (Boolean(authUserId) && listRef.current.length === 0));
+
+        if (serverList && shouldPreferServer) {
+          const normalized = sanitizeAndDeduplicate(
+            syncKnownMetadataCorrections(applyVerifiedEpisodeAudits(serverList), INITIAL_ANIME_DATA),
+            INITIAL_ANIME_DATA
+          );
+          skipNextServerPush.current = true;
+          listRef.current = normalized;
+          setAnimeList(normalized);
+          if (typeof data.updatedAt === 'string') {
+            safeSet(LEDGER_UPDATED_AT_KEY, data.updatedAt);
+            setLastSyncedAt(data.updatedAt);
+          }
+          setSyncStatus('saved');
+        } else if ((!serverList && listRef.current.length > 0) || localTime > serverTime) {
+          const updatedAt = localRaw || new Date().toISOString();
+          safeSet(LEDGER_UPDATED_AT_KEY, updatedAt);
+          const putRes = await fetch('/api/ledger', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ animeList: listRef.current, updatedAt }),
+          }).catch(() => null);
+          if (active) {
+            if (putRes?.ok) {
+              setSyncStatus('saved');
+              setLastSyncedAt(updatedAt);
+            } else {
+              setSyncStatus('offline');
+            }
+          }
+        } else {
+          setSyncStatus('saved');
+        }
+      } catch {
+        if (active) setSyncStatus('offline');
+      } finally {
+        hydratedFromServer.current = true;
+      }
+    };
+    syncInitial();
+    return () => {
+      active = false;
+      if (syncTimer.current) clearTimeout(syncTimer.current);
+    };
+  }, [authUserId]);
+
+  const commit = useCallback((next: AnimeItem[]) => {
+    listRef.current = next;
+    setAnimeList(next);
+  }, []);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToastMessage(null), 3500);
+  }, []);
+
+  const nextId = () => Math.max(0, ...listRef.current.map(a => a.id || 0)) + 1;
+
+  /* ───── إضافة ───── */
+
+  const addAnime = useCallback(
+    async (anime: NewAnime): Promise<AnimeItem> => {
+      const newAnime: AnimeItem = { ...anime, id: nextId() };
+      forgetDeleted(newAnime);
+      commit(sanitizeAndDeduplicate([newAnime, ...listRef.current]));
+      showToast(`✅ تمت إضافة أنمي "${newAnime.name}" بنجاح!`);
+      return newAnime;
+    },
+    [commit, showToast]
+  );
+
+  const addMultipleAnime = useCallback(
+    async (items: NewAnime[]): Promise<AnimeItem[]> => {
+      if (!items || items.length === 0) return [];
+      let id = nextId();
+      const created = items.map(it => ({ ...it, id: id++ }));
+      created.forEach(forgetDeleted);
+      commit(sanitizeAndDeduplicate([...created, ...listRef.current]));
+      showToast(`🎉 تمت إضافة ${created.length} أعمال أنمي بنجاح!`);
+      return created;
+    },
+    [commit, showToast]
+  );
+
+  /* ───── تعديل بالاسم (للمساعد الذكي) ───── */
+
+  const updateProgress = useCallback(
+    (titleQuery: string, episodeNum?: number | null, newStatus?: AnimeStatus | null): AnimeItem | null => {
+      const list = listRef.current;
+      const idx = findAnimeIndex(list, titleQuery);
+      if (idx === -1) return null;
+      const updated = applyProgress(list[idx], episodeNum, newStatus);
+      const copy = [...list];
+      copy[idx] = updated;
+      commit(copy);
+      showToast(`📝 تم تحديث تقدم أنمي "${updated.name}"!`);
+      return updated;
+    },
+    [commit, showToast]
+  );
+
+  const updateCategory = useCallback(
+    async (titleQuery: string, rawCategory: string): Promise<AnimeItem | null> => {
+      const targetCat = parseCategory(rawCategory, 'misc');
+      const list = listRef.current;
+      const idx = findAnimeIndex(list, titleQuery);
+      if (idx !== -1) {
+        const updated = { ...list[idx], category: targetCat };
+        const copy = [...list];
+        copy[idx] = updated;
+        commit(copy);
+        showToast(`📌 تم نقل أنمي "${updated.name}" إلى قائمة "${CATEGORY_COLORS[targetCat].label}"!`);
+        return updated;
+      }
+      return null;
+    },
+    [commit, showToast]
+  );
+
+  const deleteByName = useCallback(
+    (titleQuery: string): AnimeItem | null => {
+      const list = listRef.current;
+      const idx = findAnimeIndex(list, titleQuery);
+      if (idx === -1) return null;
+      const deleted = list[idx];
+      rememberDeleted(deleted);
+      commit(list.filter((_, i) => i !== idx));
+      showToast(`🗑 تم حذف "${deleted.name}" من السجل بنجاح!`);
+      return deleted;
+    },
+    [commit, showToast]
+  );
+
+  /* ───── تعديل بالمعرّف (من البطاقات) ───── */
+
+  const updateById = useCallback(
+    (id: number, fn: (a: AnimeItem) => AnimeItem) => {
+      commit(listRef.current.map(a => (a.id === id ? fn(a) : a)));
+    },
+    [commit]
+  );
+
+  const updateEpisode = useCallback(
+    (id: number, eps: number) => updateById(id, anime => applyProgress(anime, eps)),
+    [updateById]
+  );
+
+  const updateStatus = useCallback(
+    (id: number, status: AnimeStatus) => updateById(id, anime => applyProgress(anime, null, status)),
+    [updateById]
+  );
+
+  const updateRating = useCallback(
+    (id: number, rating: number | null) => {
+      updateById(id, a => ({ ...a, rating }));
+      showToast('★ تم تحديث التقييم بنجاح!');
+    },
+    [updateById, showToast]
+  );
+
+  const deleteAnime = useCallback(
+    (id: number) => {
+      const target = listRef.current.find(a => a.id === id);
+      if (target) rememberDeleted(target);
+      commit(listRef.current.filter(a => a.id !== id));
+      showToast('🗑 تم حذف الأنمي من السجل.');
+    },
+    [commit, showToast]
+  );
+
+  /** حفظ حالة الإصدار ومواسم العمل وأعداد حلقاته من AniList مع الإبقاء على تقدم المستخدم. */
+  const applySeasonResult = useCallback(
+    (id: number, info: SeasonInfo, parts?: AnimeSeasonProgress[]) => updateById(id, current => {
+      const refreshed = applySeasonInfo(current, info);
+      if (!parts || parts.length === 0) return refreshed;
+
+      const seasonProgress = reconcileSeasonProgress(refreshed, parts);
+      const counted = seasonProgress.filter(part => part.includeInSeriesTotal);
+      const watched = counted.reduce((sum, part) => sum + Math.max(0, part.watchedEpisodes), 0);
+      const knownTotal = counted.every(part => part.episodes > 0);
+      const summedTotal = counted.reduce((sum, part) => sum + Math.max(0, part.episodes), 0);
+      const episodes = knownTotal && summedTotal > 0
+        ? Math.max(summedTotal, watched)
+        : Math.max(refreshed.episodes || 0, summedTotal);
+      const releasedCountKnown = counted.length > 0 && counted.every(part => part.releasedEpisodes != null);
+      const releasedEpisodes = releasedCountKnown
+        ? counted.reduce((sum, part) => sum + Math.max(0, part.releasedEpisodes ?? 0), 0)
+        : null;
+
+      return {
+        ...refreshed,
+        episodes,
+        releasedEpisodes,
+        watchedEps: counted.length > 0 ? Math.min(episodes || watched, watched) : refreshed.watchedEps,
+        seasonProgress,
+        episodeAuditAt: new Date().toISOString(),
+      };
+    }),
+    [updateById]
+  );
+
+  /** حفظ تقدم المواسم يدوياً وتجميع إجمالي الحلقات/الصادرة/المشاهدة من التفاصيل نفسها. */
+  const updateSeasonProgress = useCallback(
+    (id: number, parts: AnimeSeasonProgress[]) => updateById(id, current => {
+      const safeParts = parts.map((part, index) => {
+        const episodes = Math.max(0, Math.min(10000, Math.trunc(Number(part.episodes) || 0)));
+        const releasedEpisodes = part.releasedEpisodes == null
+          ? null
+          : Math.max(0, Math.min(episodes || 10000, Math.trunc(Number(part.releasedEpisodes) || 0)));
+        const watchedEpisodes = Math.max(0, Math.min(episodes || 10000, Math.trunc(Number(part.watchedEpisodes) || 0)));
+        return {
+          ...part,
+          key: part.key || `manual:${id}:${index}:${Date.now()}`,
+          title: part.title.trim() || `جزء ${index + 1}`,
+          episodes,
+          releasedEpisodes,
+          watchedEpisodes,
+          episodeMinutes: Number(part.episodeMinutes) >= 1 && Number(part.episodeMinutes) <= 300 ? Math.trunc(Number(part.episodeMinutes)) : null,
+          source: part.source || 'Manual',
+        };
+      });
+      const counted = safeParts.filter(part => part.includeInSeriesTotal);
+      const watched = counted.reduce((sum, part) => sum + part.watchedEpisodes, 0);
+      const summedTotal = counted.reduce((sum, part) => sum + part.episodes, 0);
+      const allKnown = counted.length > 0 && counted.every(part => part.episodes > 0);
+      const episodes = allKnown ? Math.max(summedTotal, watched) : Math.max(current.episodes || 0, summedTotal);
+      const releasedCountKnown = counted.length > 0 && counted.every(part => part.releasedEpisodes != null);
+      const releasedEpisodes = releasedCountKnown
+        ? counted.reduce((sum, part) => sum + (part.releasedEpisodes ?? 0), 0)
+        : null;
+
+      return {
+        ...current,
+        seasonProgress: safeParts,
+        episodes: episodes || current.episodes,
+        releasedEpisodes,
+        watchedEps: counted.length > 0 ? Math.min(episodes || watched, watched) : current.watchedEps,
+        episodeAuditAt: new Date().toISOString(),
+      };
+    }),
+    [updateById]
+  );
+
+  /** دمج نسخة JSON احتياطية من جهاز آخر، مع إعطاء أولوية لبيانات النسخة المستوردة عند تكرار العمل. */
+  const mergeBackup = useCallback((items: AnimeItem[]): number => {
+    const valid = Array.isArray(items) ? items.filter(item =>
+      item && typeof item.name === 'string' && typeof item.nameEn === 'string' &&
+      Number.isFinite(Number(item.id)) && typeof item.status === 'string' && typeof item.category === 'string'
+    ) : [];
+    valid.forEach(forgetDeleted);
+    const combined = sanitizeAndDeduplicate([...valid, ...listRef.current], INITIAL_ANIME_DATA);
+    commit(combined);
+    // Keep unrelated deletion markers; otherwise user-deleted seed entries could reappear on next reload.
+    markMigrationsDone();
+    showToast(`☁️ تم دمج النسخة الاحتياطية: ${valid.length} سجلّاً والتحقق من التكرار.`);
+    return valid.length;
+  }, [commit, showToast]);
+
+  const resetData = useCallback(() => {
+    safeRemove(STORAGE_KEY);
+    safeRemove(DELETED_KEY);
+    commit(sanitizeAndDeduplicate(INITIAL_ANIME_DATA, INITIAL_ANIME_DATA));
+    showToast('🔄 تم إعادة استعادة السجل الأولي كاملاً!');
+  }, [commit, showToast]);
+
+  return {
+    animeList,
+    listRef,
+    toastMessage,
+    showToast,
+    addAnime,
+    addMultipleAnime,
+    updateProgress,
+    updateCategory,
+    deleteByName,
+    updateEpisode,
+    updateStatus,
+    updateRating,
+    deleteAnime,
+    applySeasonResult,
+    updateSeasonProgress,
+    resetData,
+    mergeBackup,
+    syncStatus,
+    lastSyncedAt,
+  };
+}
