@@ -2,12 +2,25 @@ import type { SeasonInfo } from './lib/seasons';
 
 export type { SeasonInfo };
 
-export type AnimeCategory = 
+export type AnimeCategory =
+  | 'action'
+  | 'adventure'
+  | 'comedy'
+  | 'drama'
+  | 'fantasy'
+  | 'horror'
+  | 'mecha'
+  | 'music'
+  | 'mystery'
+  | 'psychological'
+  | 'romance'
+  | 'scifi'
+  | 'slice_of_life'
+  | 'sports'
+  | 'supernatural'
+  | 'thriller'
   | 'classic'
   | 'heavy'
-  | 'action'
-  | 'romance'
-  | 'psychological'
   | 'watchlater'
   | 'misc'
   | 'secret';

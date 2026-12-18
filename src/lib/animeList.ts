@@ -682,13 +682,26 @@ export function reconcileSeasonProgress(
 }
 
 /** تحويل نص التصنيف (عربي/إنجليزي) إلى قيمة التصنيف */
-export function parseCategory(raw: string, fallback: AnimeCategory = 'misc'): AnimeCategory {
+export function parseCategory(raw: string, fallback: AnimeCategory = 'action'): AnimeCategory {
   const c = lower(raw);
-  if (c.includes('action') || c.includes('أكشن') || c.includes('اكشن') || c.includes('قتال')) return 'action';
+  if (c.includes('sports') || c.includes('رياض')) return 'sports';
+  if (c.includes('horror') || c.includes('رعب')) return 'horror';
+  if (c.includes('mystery') || c.includes('غموض')) return 'mystery';
+  if (c.includes('thriller') || c.includes('suspense') || c.includes('تشويق') || c.includes('إثارة')) return 'thriller';
+  if (c.includes('mecha') || c.includes('ميكا')) return 'mecha';
+  if (c.includes('music') || c.includes('موسيق')) return 'music';
+  if (c.includes('sci-fi') || c.includes('scifi') || c.includes('خيال علمي')) return 'scifi';
+  if (c.includes('slice') || c.includes('شريحة')) return 'slice_of_life';
+  if (c.includes('supernatural') || c.includes('خارق')) return 'supernatural';
+  if (c.includes('fantasy') || c.includes('فانتازيا') || c.includes('سحر')) return 'fantasy';
+  if (c.includes('comedy') || c.includes('كوميد')) return 'comedy';
+  if (c.includes('adventure') || c.includes('مغامر')) return 'adventure';
+  if (c.includes('psychological') || c.includes('نفسي')) return 'psychological';
   if (c.includes('romance') || c.includes('رومانسي') || c.includes('حب')) return 'romance';
-  if (c.includes('heavy') || c.includes('عمالقة') || c.includes('ثقيل') || c.includes('دراما')) return 'heavy';
+  if (c.includes('drama') || c.includes('دراما')) return 'drama';
+  if (c.includes('action') || c.includes('أكشن') || c.includes('اكشن') || c.includes('قتال')) return 'action';
+  if (c.includes('heavy') || c.includes('عمالقة') || c.includes('ثقيل')) return 'heavy';
   if (c.includes('classic') || c.includes('كلاسيك')) return 'classic';
-  if (['psychological', 'نفسي', 'غموض', 'إثارة', 'رعب'].some(k => c.includes(k))) return 'psychological';
   if (c.includes('watchlater') || c.includes('لاحق') || c.includes('انتظار')) return 'watchlater';
   if (c.includes('secret') || c.includes('كتمان')) return 'secret';
   if (c.includes('misc') || c.includes('متفرق') || c.includes('متنوع')) return 'misc';

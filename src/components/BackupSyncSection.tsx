@@ -10,8 +10,10 @@ interface Props {
   lastSyncedAt?: string | null;
 }
 
+import { CATEGORY_COLORS } from '../data/constants';
+
 const STATUSES: AnimeStatus[] = ['done', 'watching', 'paused', 'partial', 'upcoming', 'watchlater'];
-const CATEGORIES: AnimeCategory[] = ['classic', 'heavy', 'action', 'romance', 'psychological', 'watchlater', 'misc', 'secret'];
+const CATEGORIES: AnimeCategory[] = Object.keys(CATEGORY_COLORS) as AnimeCategory[];
 
 function validateBackup(parsed: unknown): AnimeItem[] {
   const root = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null;

@@ -4,6 +4,7 @@
  */
 import { AnimeCategory, AnimeItem, AnimeStatus } from '../types';
 import { normalizeSearchText } from '../lib/animeList';
+import { inferGenreCategory } from '../data/constants';
 
 export interface StremioWatchedItem {
   id: string;
@@ -206,11 +207,7 @@ export function buildStremioSyncDiff(
 }
 
 function inferCategoryFromGenres(genres: string[]): AnimeCategory {
-  const gText = genres.join(' ').toLowerCase();
-  if (/psychological|mystery|horror|thriller/.test(gText)) return 'psychological';
-  if (/romance|slice of life|music/.test(gText)) return 'romance';
-  if (/drama|historical|mecha|sci-fi/.test(gText)) return 'heavy';
-  return 'action';
+  return inferGenreCategory(genres);
 }
 
 /**

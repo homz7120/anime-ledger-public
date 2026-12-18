@@ -168,9 +168,11 @@ describe('parseCategory', () => {
     ['أكشن', 'action'],
     ['romance', 'romance'],
     ['المشاهدة لاحقاً', 'watchlater'],
-    ['غموض', 'psychological'],
+    ['غموض', 'mystery'],
+    ['رياضي', 'sports'],
+    ['فانتازيا', 'fantasy'],
     ['طي الكتمان', 'secret'],
-    ['شيء غريب', 'misc'],
+    ['شيء غريب', 'action'],
   ])('%s ⇐ %s', (input, expected) => expect(parseCategory(input)).toBe(expected));
 });
 

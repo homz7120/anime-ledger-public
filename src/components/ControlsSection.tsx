@@ -1,6 +1,6 @@
 import React from 'react';
 import { AnimeCategory, AnimeStatus } from '../types';
-import { CATEGORY_COLORS, STATUSES } from '../data/constants';
+import { getCategoryMeta, STATUSES } from '../data/constants';
 import { Search, Filter, SortAsc, Plus, Globe, Loader2, Dices, LayoutGrid, List, Tv } from 'lucide-react';
 
 interface ControlsSectionProps {
@@ -8,6 +8,7 @@ interface ControlsSectionProps {
   onSearchChange: (q: string) => void;
   selectedCategory: AnimeCategory | 'all';
   onSelectCategory: (cat: AnimeCategory | 'all') => void;
+  availableCategories: AnimeCategory[];
   selectedStatus: AnimeStatus | 'all';
   onSelectStatus: (st: AnimeStatus | 'all') => void;
   sortBy: 'default' | 'rating' | 'episodes' | 'name';
@@ -27,6 +28,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
   onSearchChange,
   selectedCategory,
   onSelectCategory,
+  availableCategories,
   selectedStatus,
   onSelectStatus,
   sortBy,
@@ -163,12 +165,13 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
             >
               الكل
             </button>
-            {Object.entries(CATEGORY_COLORS).filter(([key]) => key !== 'misc').map(([key, meta]) => {
+            {availableCategories.map(key => {
+              const meta = getCategoryMeta(key);
               const isSelected = selectedCategory === key;
               return (
                 <button
                   key={key}
-                  onClick={() => onSelectCategory(key as AnimeCategory)}
+                  onClick={() => onSelectCategory(key)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1 cursor-pointer ${
                     isSelected
                       ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30'

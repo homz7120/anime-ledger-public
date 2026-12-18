@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimeItem, AnimeCategory, AnimeStatus, JikanAnimeResult } from './types';
-import { CATEGORY_COLORS, STATUSES } from './data/constants';
+import { CATEGORY_COLORS, getCategoryMeta, inferGenreCategory, STATUSES } from './data/constants';
 import { useAnimeLedger } from './hooks/useAnimeLedger';
 import { useGoogleAuth } from './hooks/useGoogleAuth';
 import { useSeasonChecker } from './hooks/useSeasonChecker';
@@ -204,15 +204,7 @@ export default function App() {
       ledger.showToast('هذا العمل موجود بالفعل في سجلك؛ لم تتم إضافة نسخة مكررة.');
       return;
     }
-    const gText = (item.genres || []).join(' ').toLowerCase();
-    const inferredCategory: AnimeCategory =
-      /psychological|mystery|horror|thriller/.test(gText)
-        ? 'psychological'
-        : /romance|slice of life|music/.test(gText)
-          ? 'romance'
-          : /drama|historical|mecha|sci-fi/.test(gText)
-            ? 'heavy'
-            : 'action';
+    const inferredCategory: AnimeCategory = inferGenreCategory(item.genres);
     const created = await ledger.addAnime({
       name: (item.nameAr || item.nameEn || onlineSearchQuery).trim(),
       nameEn: (item.nameEn || item.nameAr || onlineSearchQuery).trim(),
@@ -235,6 +227,23 @@ export default function App() {
       void seasons.checkOne(created.id);
     }
   };
+
+  // التصنيفات المتاحة ديناميكياً في النسخة العامة: «المشاهدة لاحقاً» دائماً + فقط التصنيفات التي أضاف لها المستخدم أعمالاً
+  const availableCategories = useMemo<AnimeCategory[]>(() => {
+    const present = new Set<AnimeCategory>();
+    for (const anime of animeList) {
+      if (anime.category && anime.category !== 'misc' && anime.category !== 'watchlater') {
+        present.add(anime.category);
+      }
+    }
+    return ['watchlater', ...Array.from(present)];
+  }, [animeList]);
+
+  useEffect(() => {
+    if (selectedCategory !== 'all' && !availableCategories.includes(selectedCategory)) {
+      setSelectedCategory('all');
+    }
+  }, [selectedCategory, availableCategories]);
 
   // Filter & Sorting Logic with Seamless Dual-Placement
   const filteredAnime = useMemo(() => {
@@ -272,7 +281,7 @@ export default function App() {
           anime.status,
           STATUSES[anime.status]?.label,
           anime.category,
-          CATEGORY_COLORS[anime.category]?.label,
+          getCategoryMeta(anime.category).label,
         ].map(normalizeSearchText).filter(Boolean);
         const tokens = q.split(' ').filter(Boolean);
         if (!fields.some(value => value.includes(q) || (tokens.length > 1 && tokens.every(token => value.includes(token))))) return false;
@@ -281,17 +290,11 @@ export default function App() {
     });
   }, [animeList, selectedCategory, selectedStatus, searchQuery]);
 
-  // Group by Categories with DUAL-PLACEMENT LOGIC:
-  // Any anime marked as "Plan to Watch / watchlater" appears BOTH in "watchlater" AND in its primary Genre group!
-  const groupedCategories: Record<AnimeCategory, AnimeItem[]> = {
-    classic: [],
-    heavy: [],
-    action: [],
-    romance: [],
-    psychological: [],
-    watchlater: [],
-    misc: [],
-    secret: []
+  // Group dynamically by ALL anime genres present in filteredAnime
+  const groupedCategories: Record<string, AnimeItem[]> = {};
+  const pushToGroup = (cat: string, item: AnimeItem) => {
+    if (!groupedCategories[cat]) groupedCategories[cat] = [];
+    groupedCategories[cat].push(item);
   };
 
   filteredAnime.forEach(anime => {
@@ -299,35 +302,22 @@ export default function App() {
     const primaryCat = anime.category && anime.category !== 'misc' ? anime.category : 'action';
 
     if (selectedCategory === 'all') {
-      // 1. Primary genre group placement
       if (primaryCat !== 'watchlater') {
-        if (groupedCategories[primaryCat]) {
-          groupedCategories[primaryCat].push(anime);
-        } else {
-          groupedCategories.action.push(anime);
-        }
+        pushToGroup(primaryCat, anime);
       }
-
-      // 2. Dual Placement: Items planned for later also appear in the global watchlater group
       if (isPlanToWatch) {
-        groupedCategories.watchlater.push(anime);
+        pushToGroup('watchlater', anime);
       }
     } else if (selectedCategory === 'watchlater') {
-      // Focused watchlater view
-      groupedCategories.watchlater.push(anime);
+      pushToGroup('watchlater', anime);
     } else {
-      // Focused specific category view
-      if (groupedCategories[selectedCategory]) {
-        groupedCategories[selectedCategory].push(anime);
-      } else {
-        groupedCategories.misc.push(anime);
-      }
+      pushToGroup(selectedCategory, anime);
     }
   });
 
   // Sort inside categories if specified
   for (const catKey in groupedCategories) {
-    const list = groupedCategories[catKey as AnimeCategory];
+    const list = groupedCategories[catKey];
     if (sortBy === 'rating') {
       list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
     } else if (sortBy === 'episodes') {
@@ -388,6 +378,7 @@ export default function App() {
         onSearchChange={setSearchQuery}
         selectedCategory={selectedCategory}
         onSelectCategory={setSelectedCategory}
+        availableCategories={availableCategories}
         selectedStatus={selectedStatus}
         onSelectStatus={setSelectedStatus}
         sortBy={sortBy}
@@ -455,9 +446,9 @@ export default function App() {
             </p>
           </div>
         ) : (
-          (Object.entries(groupedCategories) as [AnimeCategory, AnimeItem[]][]).map(([catKey, list]) => {
+          (Object.entries(groupedCategories) as [string, AnimeItem[]][]).map(([catKey, list]) => {
             if (list.length === 0) return null;
-            const catMeta = CATEGORY_COLORS[catKey];
+            const catMeta = getCategoryMeta(catKey);
 
             return (
               <section key={catKey} className="space-y-3">
