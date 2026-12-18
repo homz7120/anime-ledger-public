@@ -35,6 +35,7 @@ export async function createApp() {
       enabled: Boolean(googleClientId),
       emailCloudEnabled: true,
       supabaseEnabled: Boolean(getSupabaseConfig()),
+      serverGeminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
       publicEdition: isPublicEdition(),
     });
   });

@@ -6,6 +6,8 @@ import { Bot, Send, X, MessageSquare, Sparkles, Loader2, Settings2, KeyRound, Sa
 
 interface SmartChatWidgetProps {
   animeList: AnimeItem[];
+  authUserId?: string | null;
+  serverGeminiConfigured?: boolean;
   onAddAnime: (anime: Omit<AnimeItem, 'id'>) => Promise<AnimeItem>;
   onAddMultipleAnime?: (animeItems: Array<Omit<AnimeItem, 'id'>>) => Promise<AnimeItem[]>;
   onUpdateProgress: (
@@ -20,8 +22,13 @@ interface SmartChatWidgetProps {
   onDeleteAnimeByName?: (titleQuery: string) => AnimeItem | null;
 }
 
+const getGeminiKeyStorage = (userId?: string | null) =>
+  userId ? `anime-dashboard-gemini-key-v1:${userId}` : 'anime-dashboard-gemini-key-v1';
+
 export const SmartChatWidget: React.FC<SmartChatWidgetProps> = ({
   animeList,
+  authUserId = null,
+  serverGeminiConfigured = false,
   onAddAnime,
   onAddMultipleAnime,
   onUpdateProgress,
@@ -33,13 +40,38 @@ export const SmartChatWidget: React.FC<SmartChatWidgetProps> = ({
   const [isThinking, setIsThinking] = useState(false);
   const [showAiSettings, setShowAiSettings] = useState(false);
   const [aiProvider, setAiProvider] = useState<'local' | 'gemini'>(() => {
-    try { return sessionStorage.getItem('anime-dashboard-ai-provider-v1') === 'local' ? 'local' : 'gemini'; }
-    catch { return 'gemini'; }
+    try {
+      const saved = localStorage.getItem('anime-dashboard-ai-provider-v1') || sessionStorage.getItem('anime-dashboard-ai-provider-v1');
+      return saved === 'local' ? 'local' : 'gemini';
+    } catch {
+      return 'gemini';
+    }
   });
   const [geminiApiKey, setGeminiApiKey] = useState(() => {
-    try { return sessionStorage.getItem('anime-dashboard-gemini-key-v1') || ''; }
-    catch { return ''; }
+    try {
+      return (
+        localStorage.getItem(getGeminiKeyStorage(authUserId)) ||
+        localStorage.getItem('anime-dashboard-gemini-key-v1') ||
+        sessionStorage.getItem('anime-dashboard-gemini-key-v1') ||
+        ''
+      );
+    } catch {
+      return '';
+    }
   });
+
+  useEffect(() => {
+    try {
+      const nextKey =
+        localStorage.getItem(getGeminiKeyStorage(authUserId)) ||
+        localStorage.getItem('anime-dashboard-gemini-key-v1') ||
+        sessionStorage.getItem('anime-dashboard-gemini-key-v1') ||
+        '';
+      setGeminiApiKey(nextKey);
+    } catch {
+      // ignore
+    }
+  }, [authUserId]);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: '1',
@@ -309,16 +341,23 @@ export const SmartChatWidget: React.FC<SmartChatWidgetProps> = ({
                   onChange={event => {
                     const next = event.target.value === 'gemini' ? 'gemini' : 'local';
                     setAiProvider(next);
-                    try { sessionStorage.setItem('anime-dashboard-ai-provider-v1', next); } catch { /* storage disabled */ }
+                    try { localStorage.setItem('anime-dashboard-ai-provider-v1', next); } catch { /* storage disabled */ }
                   }}
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100"
                 >
+                  <option value="gemini">Gemini API — ذكاء متطور مع بحث الإنترنت</option>
                   <option value="local">محلي — دون مفتاح أو طلبات خارجية</option>
-                  <option value="gemini">Gemini — يحتاج مفتاح API</option>
                 </select>
                 {aiProvider === 'gemini' && (
                   <>
-                    <label className="block text-[10px] text-slate-400" htmlFor="anime-gemini-key">مفتاح Gemini API الشخصي (اختياري إذا أعددت مفتاح الخادم)</label>
+                    {serverGeminiConfigured && !geminiApiKey.trim() && (
+                      <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/30 px-2.5 py-1.5 text-[10px] text-emerald-300">
+                        ● مفتاح الخادم (GEMINI_API_KEY) مفعّل وجاهز تلقائياً — لا تحتاج لإدخال مفتاح هنا.
+                      </div>
+                    )}
+                    <label className="block text-[10px] text-slate-400" htmlFor="anime-gemini-key">
+                      مفتاح Gemini API الشخصي {serverGeminiConfigured ? '(اختياري — يتجاوز مفتاح الخادم)' : '(مربوط بحسابك على هذا الجهاز)'}
+                    </label>
                     <input
                       id="anime-gemini-key"
                       type="password"
@@ -328,21 +367,30 @@ export const SmartChatWidget: React.FC<SmartChatWidgetProps> = ({
                       placeholder="AQ.... (مفتاح Google AI Studio)"
                       className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-600"
                     />
-                    <div className="text-[10px] leading-relaxed text-slate-500">يُحفظ في sessionStorage لهذا التبويب فقط، ويرسل إلى الخادم عبر HTTPS. لا تستخدم مفتاحاً مشتركاً على جهاز عام.</div>
+                    <div className="text-[10px] leading-relaxed text-slate-500">
+                      يُحفظ المفتاح بشكل دائم لحسابك في هذا المتصفح (localStorage) ويرسل عبر HTTPS فقط.
+                    </div>
                     <button
                       onClick={() => {
                         try {
-                          if (geminiApiKey.trim()) sessionStorage.setItem('anime-dashboard-gemini-key-v1', geminiApiKey.trim());
-                          else sessionStorage.removeItem('anime-dashboard-gemini-key-v1');
-                          sessionStorage.setItem('anime-dashboard-ai-provider-v1', 'gemini');
+                          const keyName = getGeminiKeyStorage(authUserId);
+                          if (geminiApiKey.trim()) {
+                            localStorage.setItem(keyName, geminiApiKey.trim());
+                            localStorage.setItem('anime-dashboard-gemini-key-v1', geminiApiKey.trim());
+                          } else {
+                            localStorage.removeItem(keyName);
+                            localStorage.removeItem('anime-dashboard-gemini-key-v1');
+                            sessionStorage.removeItem('anime-dashboard-gemini-key-v1');
+                          }
+                          localStorage.setItem('anime-dashboard-ai-provider-v1', 'gemini');
                           setAiProvider('gemini');
                           setGeminiApiKey(geminiApiKey.trim());
                           setShowAiSettings(false);
                         } catch {
-                          // يبقى المفتاح في الذاكرة الحالية فقط إذا منع المتصفح تخزين الجلسة.
+                          // ignore
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-700 px-3 py-1.5 text-[10px] font-semibold text-white hover:bg-cyan-600"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-700 px-3 py-1.5 text-[10px] font-semibold text-white hover:bg-cyan-600 cursor-pointer"
                     >
                       <Save className="h-3 w-3" /> حفظ الإعدادات
                     </button>

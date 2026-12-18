@@ -12,6 +12,7 @@ export interface GoogleAuthState {
   googleClientId: string | null;
   enabled: boolean;
   supabaseEnabled: boolean;
+  serverGeminiConfigured: boolean;
   publicEdition: boolean;
   loading: boolean;
   error: string | null;
@@ -24,6 +25,7 @@ export function useGoogleAuth(onToast?: (msg: string) => void): GoogleAuthState 
   const [user, setUser] = useState<GoogleAuthUser | null>(null);
   const [googleClientId, setGoogleClientId] = useState<string | null>(null);
   const [supabaseEnabled, setSupabaseEnabled] = useState(false);
+  const [serverGeminiConfigured, setServerGeminiConfigured] = useState(false);
   const [publicEdition, setPublicEdition] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +43,7 @@ export function useGoogleAuth(onToast?: (msg: string) => void): GoogleAuthState 
           const cfg = await cfgRes.json();
           setGoogleClientId(cfg?.googleClientId || null);
           setSupabaseEnabled(Boolean(cfg?.supabaseEnabled));
+          setServerGeminiConfigured(Boolean(cfg?.serverGeminiConfigured));
           setPublicEdition(Boolean(cfg?.publicEdition));
         }
         if (meRes?.ok) {
@@ -131,6 +134,7 @@ export function useGoogleAuth(onToast?: (msg: string) => void): GoogleAuthState 
     googleClientId,
     enabled: Boolean(googleClientId),
     supabaseEnabled,
+    serverGeminiConfigured,
     publicEdition,
     loading,
     error,

@@ -550,6 +550,8 @@ export default function App() {
       {/* Smart Arabic Assistant Widget */}
       <SmartChatWidget
         animeList={animeList}
+        authUserId={googleAuth.user?.sub ?? null}
+        serverGeminiConfigured={googleAuth.serverGeminiConfigured}
         onAddAnime={ledger.addAnime}
         onAddMultipleAnime={ledger.addMultipleAnime}
         onUpdateProgress={ledger.updateProgress}
