@@ -5,7 +5,7 @@ import { chatHandler } from './routes/chat';
 import { rateLimit } from './rateLimit';
 import { readLedgerStore, writeLedgerStore } from './ledgerStore';
 import { searchAnimeList } from './jikan';
-import { fetchStremioWatchedLibrary, loginStremio, resolveStremioNewAnime } from './stremio';
+import { extractStremioWatchedItems, fetchStremioWatchedLibrary, loginStremio, resolveStremioNewAnime } from './stremio';
 import {
   clearSessionCookie,
   createSessionToken,
@@ -117,6 +117,11 @@ export async function createApp() {
 
   app.post('/api/stremio/library', rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
     try {
+      if (Array.isArray(req.body?.rawLibrary)) {
+        const items = extractStremioWatchedItems(req.body.rawLibrary);
+        res.json({ items, syncedAt: new Date().toISOString() });
+        return;
+      }
       const authKey = typeof req.body?.authKey === 'string' ? req.body.authKey.trim() : '';
       if (!authKey || authKey.length < 10) {
         res.status(400).json({ error: 'مفتاح جلسة Stremio (authKey) غير صالح.' });

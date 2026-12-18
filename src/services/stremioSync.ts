@@ -60,6 +60,36 @@ export interface StremioSyncDiff {
 }
 
 export async function stremioLogin(email: string, password: string): Promise<{ authKey: string; email: string }> {
+  // 1. اتصال مباشر من متصفح المستخدم إلى Stremio (يدعم CORS ويتفادى حظر Cloudflare لخوادم الاستضافة)
+  try {
+    const directRes = await fetch('https://api.strem.io/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'Auth',
+        email: email.trim(),
+        password,
+        facebook: false,
+      }),
+    });
+    const directData = await directRes.json().catch(() => null);
+    if (directData?.error) {
+      throw new Error(directData.error.message || 'البريد الإلكتروني أو كلمة المرور غير صحيحة في Stremio.');
+    }
+    const authKey = typeof directData?.result?.authKey === 'string' ? directData.result.authKey.trim() : '';
+    if (directRes.ok && authKey) {
+      return {
+        authKey,
+        email: directData?.result?.user?.email || email.trim(),
+      };
+    }
+  } catch (err: any) {
+    if (err?.message && !/failed to fetch|networkerror|load failed/i.test(err.message)) {
+      throw err;
+    }
+  }
+
+  // 2. احتياطي عبر الخادم
   const res = await fetch('/api/stremio/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -73,6 +103,44 @@ export async function stremioLogin(email: string, password: string): Promise<{ a
 }
 
 export async function fetchStremioWatched(authKey: string): Promise<{ items: StremioWatchedItem[]; syncedAt: string }> {
+  // 1. جلب المكتبة مباشرة من متصفح المستخدم ثم فك bitfield الحلقات على الخادم
+  try {
+    const directRes = await fetch('https://api.strem.io/api/datastoreGet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'DatastoreGet',
+        authKey: authKey.trim(),
+        collection: 'libraryItem',
+        ids: [],
+        all: true,
+      }),
+    });
+    const directData = await directRes.json().catch(() => null);
+    if (directData?.error) {
+      throw new Error(directData.error.message || 'انتهت جلسة Stremio أو مفتاح الجلسة غير صالح.');
+    }
+    if (directRes.ok && Array.isArray(directData?.result)) {
+      const parseRes = await fetch('/api/stremio/library', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rawLibrary: directData.result }),
+      });
+      const parsed = await parseRes.json().catch(() => ({}));
+      if (parseRes.ok) {
+        return {
+          items: Array.isArray(parsed?.items) ? parsed.items : [],
+          syncedAt: typeof parsed?.syncedAt === 'string' ? parsed.syncedAt : new Date().toISOString(),
+        };
+      }
+    }
+  } catch (err: any) {
+    if (err?.message && !/failed to fetch|networkerror|load failed/i.test(err.message)) {
+      throw err;
+    }
+  }
+
+  // 2. احتياطي عبر الخادم
   const res = await fetch('/api/stremio/library', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
