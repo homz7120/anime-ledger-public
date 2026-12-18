@@ -52,14 +52,14 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
 }) => {
   const [authKey, setAuthKey] = useState<string>(() => {
     try {
-      return sessionStorage.getItem(STREMIO_AUTH_KEY_STORAGE) || '';
+      return localStorage.getItem(STREMIO_AUTH_KEY_STORAGE) || sessionStorage.getItem(STREMIO_AUTH_KEY_STORAGE) || '';
     } catch {
       return '';
     }
   });
   const [accountEmail, setAccountEmail] = useState<string>(() => {
     try {
-      return sessionStorage.getItem(STREMIO_EMAIL_STORAGE) || '';
+      return localStorage.getItem(STREMIO_EMAIL_STORAGE) || sessionStorage.getItem(STREMIO_EMAIL_STORAGE) || '';
     } catch {
       return '';
     }
@@ -95,9 +95,12 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
     setAccountEmail(nextEmail);
     try {
       if (nextKey) {
-        sessionStorage.setItem(STREMIO_AUTH_KEY_STORAGE, nextKey);
-        if (nextEmail) sessionStorage.setItem(STREMIO_EMAIL_STORAGE, nextEmail);
+        localStorage.setItem(STREMIO_AUTH_KEY_STORAGE, nextKey);
+        if (nextEmail) localStorage.setItem(STREMIO_EMAIL_STORAGE, nextEmail);
       } else {
+        localStorage.removeItem(STREMIO_AUTH_KEY_STORAGE);
+        localStorage.removeItem(STREMIO_EMAIL_STORAGE);
+        localStorage.removeItem(STREMIO_DISMISSED_FP_STORAGE);
         sessionStorage.removeItem(STREMIO_AUTH_KEY_STORAGE);
         sessionStorage.removeItem(STREMIO_EMAIL_STORAGE);
         sessionStorage.removeItem(STREMIO_DISMISSED_FP_STORAGE);
@@ -112,7 +115,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
     try {
       const fp = buildStremioDiffFingerprint(currentDiff);
       if (fp && fp !== '|') {
-        sessionStorage.setItem(STREMIO_DISMISSED_FP_STORAGE, fp);
+        localStorage.setItem(STREMIO_DISMISSED_FP_STORAGE, fp);
       }
     } catch {
       // ignore

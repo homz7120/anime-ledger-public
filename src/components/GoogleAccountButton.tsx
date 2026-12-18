@@ -223,7 +223,7 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
               </button>
 
               <p className="text-center text-[10px] text-slate-500">
-                إذا كانت أول مرة لهذا البريد سيُنشأ الحساب تلقائياً، وإذا كان مسجلاً من قبل فسيتم استرجاع سجلك مباشرة (الجلسة تبقى 30 يوماً).
+                إذا كانت أول مرة لهذا البريد سيُنشأ الحساب تلقائياً، وتبقى الجلسة مسجلة لمدة سنة كاملة وبياناتك لا تُحذف أبداً.
               </p>
             </form>
 

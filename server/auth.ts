@@ -13,13 +13,15 @@ export interface AuthUser {
 }
 
 const SESSION_COOKIE_NAME = 'anime_ledger_session';
-const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 يوماً
-
-// مفتاح التوقيع من البيئة، أو مفتاح ثابت للعملية الحالية إذا لم يُضبط SESSION_SECRET
-const FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
+const SESSION_MAX_AGE_SECONDS = 365 * 24 * 60 * 60; // سنة كاملة (البيانات نفسها لا تُحذف أبداً)
 
 function getSessionSecret(): string {
-  return process.env.SESSION_SECRET?.trim() || process.env.GOOGLE_CLIENT_ID?.trim() || FALLBACK_SECRET;
+  const seed =
+    process.env.SESSION_SECRET?.trim() ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    process.env.GOOGLE_CLIENT_ID?.trim() ||
+    'anime-ledger-persistent-session-secret-v1';
+  return crypto.createHash('sha256').update(`session-key:${seed}`).digest('hex');
 }
 
 export function getGoogleClientId(): string | null {

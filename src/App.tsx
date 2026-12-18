@@ -61,7 +61,7 @@ export default function App() {
     let cancelled = false;
     let savedKey = '';
     try {
-      savedKey = sessionStorage.getItem(STREMIO_AUTH_KEY_STORAGE) || '';
+      savedKey = localStorage.getItem(STREMIO_AUTH_KEY_STORAGE) || sessionStorage.getItem(STREMIO_AUTH_KEY_STORAGE) || '';
     } catch {
       return;
     }
@@ -94,7 +94,7 @@ export default function App() {
           const fp = buildStremioDiffFingerprint(finalDiff);
           let lastDismissed = '';
           try {
-            lastDismissed = sessionStorage.getItem(STREMIO_DISMISSED_FP_STORAGE) || '';
+            lastDismissed = localStorage.getItem(STREMIO_DISMISSED_FP_STORAGE) || sessionStorage.getItem(STREMIO_DISMISSED_FP_STORAGE) || '';
           } catch {
             // ignore
           }
