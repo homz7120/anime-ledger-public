@@ -60,11 +60,11 @@ export interface StremioSyncDiff {
 }
 
 export async function stremioLogin(email: string, password: string): Promise<{ authKey: string; email: string }> {
-  // 1. اتصال مباشر من متصفح المستخدم إلى Stremio (يدعم CORS ويتفادى حظر Cloudflare لخوادم الاستضافة)
+  // 1. اتصال مباشر من متصفح المستخدم إلى Stremio بصيغة text/plain (طلب CORS بسيط بدون preflight)
   try {
     const directRes = await fetch('https://api.strem.io/api/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify({
         type: 'Auth',
         email: email.trim(),
@@ -103,11 +103,11 @@ export async function stremioLogin(email: string, password: string): Promise<{ a
 }
 
 export async function fetchStremioWatched(authKey: string): Promise<{ items: StremioWatchedItem[]; syncedAt: string }> {
-  // 1. جلب المكتبة مباشرة من متصفح المستخدم ثم فك bitfield الحلقات على الخادم
+  // 1. جلب المكتبة مباشرة من متصفح المستخدم بصيغة text/plain (بدون preflight) ثم فك bitfield الحلقات على الخادم
   try {
     const directRes = await fetch('https://api.strem.io/api/datastoreGet', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify({
         type: 'DatastoreGet',
         authKey: authKey.trim(),
