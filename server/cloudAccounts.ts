@@ -18,9 +18,18 @@ export interface CloudAccountRecord {
 }
 
 export function getSupabaseConfig(): { url: string; key: string } | null {
-  const url = process.env.SUPABASE_URL?.trim().replace(/\/+$/, '');
+  let url = process.env.SUPABASE_URL?.trim().replace(/\/+$/, '') || '';
   const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
   if (!url || !key) return null;
+
+  // تحويل رابط لوحة Supabase تلقائياً إذا لصقه المستخدم بالخطأ
+  const dashMatch = url.match(/supabase\.com\/dashboard\/project\/([a-z0-9]+)/i);
+  if (dashMatch?.[1]) {
+    url = `https://${dashMatch[1]}.supabase.co`;
+  }
+  // إزالة /rest/v1 إذا أُلصقت مع الرابط
+  url = url.replace(/\/rest\/v1\/?$/i, '');
+
   return { url, key };
 }
 
@@ -120,7 +129,9 @@ async function createSupabaseAccount(record: CloudAccountRecord): Promise<void> 
     }),
   });
   if (!res.ok) {
-    throw new Error(`Supabase account error (${res.status})`);
+    const errText = await res.text().catch(() => '');
+    const hint = errText ? `: ${errText.slice(0, 140)}` : '';
+    throw new Error(`Supabase account error (${res.status})${hint}`);
   }
 }
 
