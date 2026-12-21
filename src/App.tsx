@@ -33,7 +33,8 @@ import {
 import { SmartChatWidget } from './components/SmartChatWidget';
 import { OnlineSearchResults } from './components/OnlineSearchResults';
 import { BackupSyncSection } from './components/BackupSyncSection';
-import { Sparkles } from 'lucide-react';
+import { PublicAuthGate } from './components/PublicAuthGate';
+import { Loader2, Sparkles } from 'lucide-react';
 
 export default function App() {
   const googleAuth = useGoogleAuth();
@@ -330,6 +331,19 @@ export default function App() {
   const activeDoneCount = animeList.filter(a => a.status === 'done').length;
   const activeTotalCount = animeList.filter(a => a.status !== 'watchlater').length;
   const globalPercent = activeTotalCount > 0 ? Math.round((activeDoneCount / activeTotalCount) * 100) : 0;
+
+  if (googleAuth.loading) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center gap-2 text-sm dir-rtl">
+        <Loader2 className="h-5 w-5 animate-spin text-purple-400" />
+        <span>جارٍ التحقق من الجلسة...</span>
+      </div>
+    );
+  }
+
+  if (!googleAuth.user) {
+    return <PublicAuthGate auth={googleAuth} />;
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans pb-24 dir-rtl selection:bg-purple-600 selection:text-white">

@@ -30,7 +30,7 @@ export function getGoogleClientId(): string | null {
 }
 
 export function isPublicEdition(): boolean {
-  return process.env.PUBLIC_EDITION === 'true';
+  return process.env.PUBLIC_EDITION !== 'false';
 }
 
 export function hashUserId(sub: string): string {

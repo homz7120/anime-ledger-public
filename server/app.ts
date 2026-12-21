@@ -154,7 +154,7 @@ export async function createApp() {
     try {
       const user = getSessionUser(req);
       if (isPublicEdition() && !user) {
-        res.json({ animeList: null, updatedAt: null, scope: 'local-only' });
+        res.status(401).json({ error: 'يجب تسجيل الدخول للوصول إلى سجلك الخاص.', animeList: null, updatedAt: null });
         return;
       }
       const stored = await readLedgerStore(user?.sub ?? null);
@@ -177,7 +177,7 @@ export async function createApp() {
       }
       const user = getSessionUser(req);
       if (isPublicEdition() && !user) {
-        res.json({ ok: true, updatedAt: updatedAt || new Date().toISOString(), count: animeList.length, scope: 'local-only' });
+        res.status(401).json({ error: 'يجب تسجيل الدخول لحفظ سجلك الخاص.' });
         return;
       }
       const saved = await writeLedgerStore(

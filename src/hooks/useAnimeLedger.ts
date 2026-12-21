@@ -63,10 +63,10 @@ function loadInitialState(): AnimeItem[] {
 export type SyncStatus = 'idle' | 'saving' | 'saved' | 'offline';
 
 export function useAnimeLedger(authUserId: string | null = null) {
-  const [animeList, setAnimeList] = useState<AnimeItem[]>(loadInitialState);
+  const [animeList, setAnimeList] = useState<AnimeItem[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() => safeGet(LEDGER_UPDATED_AT_KEY));
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const listRef = useRef(animeList);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -74,14 +74,14 @@ export function useAnimeLedger(authUserId: string | null = null) {
   const skipNextServerPush = useRef(false);
 
   useEffect(() => {
-    saveList(animeList);
+    if (!authUserId) return;
     if (!hydratedFromServer.current) return;
     if (skipNextServerPush.current) {
       skipNextServerPush.current = false;
       return;
     }
     const updatedAt = new Date().toISOString();
-    safeSet(LEDGER_UPDATED_AT_KEY, updatedAt);
+    safeSet(`${LEDGER_UPDATED_AT_KEY}:${authUserId}`, updatedAt);
     setSyncStatus('saving');
     if (syncTimer.current) clearTimeout(syncTimer.current);
     syncTimer.current = setTimeout(() => {
@@ -100,11 +100,21 @@ export function useAnimeLedger(authUserId: string | null = null) {
         })
         .catch(() => setSyncStatus('offline'));
     }, 500);
-  }, [animeList]);
+  }, [animeList, authUserId]);
 
   useEffect(() => {
     let active = true;
     hydratedFromServer.current = false;
+
+    if (!authUserId) {
+      skipNextServerPush.current = true;
+      listRef.current = [];
+      setAnimeList([]);
+      setLastSyncedAt(null);
+      setSyncStatus('idle');
+      return;
+    }
+
     const syncInitial = async () => {
       try {
         const res = await fetch('/api/ledger');
@@ -116,55 +126,21 @@ export function useAnimeLedger(authUserId: string | null = null) {
         const data = await res.json();
         if (!active) return;
 
-        // في النسخة العامة بدون تسجيل دخول Google: البيانات محفوظة محلياً على جهاز المستخدم فقط
-        if (data?.scope === 'local-only') {
-          setSyncStatus('saved');
-          hydratedFromServer.current = true;
-          return;
-        }
-
-        const serverList = Array.isArray(data?.animeList) && data.animeList.length > 0 ? data.animeList : null;
-        const serverTime = typeof data?.updatedAt === 'string' ? Date.parse(data.updatedAt) : 0;
-        const localRaw = safeGet(LEDGER_UPDATED_AT_KEY);
-        const localTime = localRaw ? Date.parse(localRaw) : 0;
-
-        // عند تسجيل الدخول بحساب Google مع وجود سجل محفوظ للحساب، نعطيه الأولوية إذا كان أحدث أو السجل المحلي فارغاً
-        const shouldPreferServer =
-          Boolean(serverList) &&
-          (!localTime || serverTime > localTime || (Boolean(authUserId) && listRef.current.length === 0));
-
-        if (serverList && shouldPreferServer) {
-          const normalized = sanitizeAndDeduplicate(
-            syncKnownMetadataCorrections(applyVerifiedEpisodeAudits(serverList), INITIAL_ANIME_DATA),
-            INITIAL_ANIME_DATA
-          );
-          skipNextServerPush.current = true;
-          listRef.current = normalized;
-          setAnimeList(normalized);
-          if (typeof data.updatedAt === 'string') {
-            safeSet(LEDGER_UPDATED_AT_KEY, data.updatedAt);
-            setLastSyncedAt(data.updatedAt);
-          }
-          setSyncStatus('saved');
-        } else if ((!serverList && listRef.current.length > 0) || localTime > serverTime) {
-          const updatedAt = localRaw || new Date().toISOString();
-          safeSet(LEDGER_UPDATED_AT_KEY, updatedAt);
-          const putRes = await fetch('/api/ledger', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ animeList: listRef.current, updatedAt }),
-          }).catch(() => null);
-          if (active) {
-            if (putRes?.ok) {
-              setSyncStatus('saved');
-              setLastSyncedAt(updatedAt);
-            } else {
-              setSyncStatus('offline');
-            }
-          }
+        const serverList = Array.isArray(data?.animeList) ? data.animeList : [];
+        const normalized = sanitizeAndDeduplicate(
+          syncKnownMetadataCorrections(applyVerifiedEpisodeAudits(serverList), INITIAL_ANIME_DATA),
+          INITIAL_ANIME_DATA
+        );
+        skipNextServerPush.current = true;
+        listRef.current = normalized;
+        setAnimeList(normalized);
+        if (typeof data?.updatedAt === 'string') {
+          safeSet(`${LEDGER_UPDATED_AT_KEY}:${authUserId}`, data.updatedAt);
+          setLastSyncedAt(data.updatedAt);
         } else {
-          setSyncStatus('saved');
+          setLastSyncedAt(null);
         }
+        setSyncStatus('saved');
       } catch {
         if (active) setSyncStatus('offline');
       } finally {
