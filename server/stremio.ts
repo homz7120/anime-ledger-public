@@ -261,23 +261,68 @@ export function isStrictAniListTitleMatch(stremioTitle: string, candidateTitles:
 const animeResolveCache = new Map<string, { value: Omit<ResolvedStremioNewAnime, 'stremioId' | 'stremioName' | 'watchedCount' | 'lastWatched'> | null; expiresAt: number }>();
 const ANIME_RESOLVE_TTL_MS = 10 * 60 * 1000;
 
+const BLOCKED_STREMIO_ADULT_RE =
+  /\b(hentai|porno?|pornography|xxx|erotica|eroge|r-?18|rx\s*-\s*hentai|nsfw|jav|hanime|nhentai|pornhub|xvideos|doujinshi)\b|إباحي|هينتاي|هنتاي|بورن/i;
+const BLOCKED_STREMIO_ID_PREFIXES = ['hanime:', 'hentai:', 'porn:', 'xxx:', 'adult:', 'jav:', 'nsfw:', 'nhentai:'];
+
+async function isBlockedOnKuroiru(title: string): Promise<boolean> {
+  const target = normalizeTitleForAnimeCheck(title);
+  if (!target) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const res = await fetch(`https://kuroiru.co/backend/api?type=search&q=${encodeURIComponent(title)}`, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'Mozilla/5.0 (compatible; AnimeLedger/15; +https://kuroiru.co/app)',
+        Referer: 'https://kuroiru.co/app',
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => null);
+    const rows = Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : [];
+    for (const row of rows.slice(0, 5)) {
+      const rowTitle = normalizeTitleForAnimeCheck(String(row?.title || row?.name || ''));
+      if (!rowTitle) continue;
+      if (rowTitle === target || (target.length >= 5 && (rowTitle.includes(target) || target.includes(rowTitle)))) {
+        const blob = JSON.stringify(row).toLowerCase();
+        if (row?.isAdult === true || row?.hentai === true || row?.nsfw === true || /\b(hentai|erotica|rx|r-?18|adult)\b/i.test(blob)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function lookupAniListSingleAnime(item: StremioWatchedItem) {
   const cleanName = item.name.replace(/\(\d{4}\)/g, '').trim();
-  const cacheKey = `${item.id.toLowerCase()}|${cleanName.toLowerCase()}`;
+  const idLower = item.id.toLowerCase();
+  if (BLOCKED_STREMIO_ID_PREFIXES.some((p) => idLower.startsWith(p)) || BLOCKED_STREMIO_ADULT_RE.test(cleanName)) {
+    return null;
+  }
+
+  const cacheKey = `${idLower}|${cleanName.toLowerCase()}`;
   const cached = animeResolveCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     return cached.value;
   }
 
-  const anilistIdMatch = item.id.toLowerCase().match(/^anilist:(\d+)$/);
-  const malIdMatch = item.id.toLowerCase().match(/^mal:(\d+)$/);
+  const anilistIdMatch = idLower.match(/^anilist:(\d+)$/);
+  const malIdMatch = idLower.match(/^mal:(\d+)$/);
 
   let gql: string;
   let variables: Record<string, unknown>;
   if (anilistIdMatch) {
     gql = `query ($id: Int) {
       Media(id: $id, type: ANIME) {
-        id idMal format episodes duration averageScore genres synonyms
+        id idMal isAdult format episodes duration averageScore genres synonyms
+        tags { name isAdult }
         title { romaji english native }
         description(asHtml: false)
         coverImage { large medium }
@@ -287,7 +332,8 @@ async function lookupAniListSingleAnime(item: StremioWatchedItem) {
   } else if (malIdMatch) {
     gql = `query ($idMal: Int) {
       Media(idMal: $idMal, type: ANIME) {
-        id idMal format episodes duration averageScore genres synonyms
+        id idMal isAdult format episodes duration averageScore genres synonyms
+        tags { name isAdult }
         title { romaji english native }
         description(asHtml: false)
         coverImage { large medium }
@@ -297,7 +343,8 @@ async function lookupAniListSingleAnime(item: StremioWatchedItem) {
   } else {
     gql = `query ($search: String) {
       Media(search: $search, type: ANIME) {
-        id idMal format episodes duration averageScore genres synonyms
+        id idMal isAdult format episodes duration averageScore genres synonyms
+        tags { name isAdult }
         title { romaji english native }
         description(asHtml: false)
         coverImage { large medium }
@@ -309,18 +356,39 @@ async function lookupAniListSingleAnime(item: StremioWatchedItem) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4500);
   try {
-    const res = await fetch('https://graphql.anilist.co', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ query: gql, variables }),
-      signal: controller.signal,
-    });
+    const [res, kuroiruAdult] = await Promise.all([
+      fetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query: gql, variables }),
+        signal: controller.signal,
+      }),
+      isBlockedOnKuroiru(cleanName),
+    ]);
+    if (kuroiruAdult) {
+      animeResolveCache.set(cacheKey, { value: null, expiresAt: Date.now() + ANIME_RESOLVE_TTL_MS });
+      return null;
+    }
     if (!res.ok) {
       return null;
     }
     const json = await res.json();
     const media = json?.data?.Media;
     if (!media || !media.id) {
+      animeResolveCache.set(cacheKey, { value: null, expiresAt: Date.now() + ANIME_RESOLVE_TTL_MS });
+      return null;
+    }
+
+    const genresLower = Array.isArray(media.genres) ? media.genres.map((g: string) => String(g).toLowerCase()) : [];
+    const tags = Array.isArray(media.tags) ? media.tags : [];
+    const isAdultMedia =
+      media.isAdult === true ||
+      genresLower.includes('hentai') ||
+      genresLower.includes('erotica') ||
+      tags.some((t: any) => t?.isAdult === true || String(t?.name || '').toLowerCase() === 'hentai') ||
+      BLOCKED_STREMIO_ADULT_RE.test(`${media.title?.english || ''} ${media.title?.romaji || ''} ${media.description || ''}`);
+
+    if (isAdultMedia) {
       animeResolveCache.set(cacheKey, { value: null, expiresAt: Date.now() + ANIME_RESOLVE_TTL_MS });
       return null;
     }
