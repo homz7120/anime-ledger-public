@@ -84,9 +84,10 @@ describe('Stremio watched parser and monotonic sync diff', () => {
     ];
 
     const items = extractStremioWatchedItems(raw);
-    expect(items).toHaveLength(2);
-    expect(items[0]).toMatchObject({ name: 'Attack on Titan', watchedCount: 8 });
-    expect(items[1]).toMatchObject({ name: 'Your Name.', watchedCount: 1 });
+    expect(items).toHaveLength(4);
+    expect(items.find((i) => i.name === 'Attack on Titan')).toMatchObject({ watchedCount: 8 });
+    expect(items.find((i) => i.name === 'Removed Show')).toMatchObject({ watchedCount: 3 });
+    expect(items.find((i) => i.name === 'Your Name.')).toMatchObject({ watchedCount: 1 });
   });
 
   it('proposes updates only when Stremio watched count strictly exceeds ledger progress and never downgrades or touches secrets', () => {

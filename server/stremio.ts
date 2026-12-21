@@ -73,7 +73,17 @@ export function parseStremioWatchedBitfield(watched: unknown): {
   }
 }
 
-/** استخراج ملخص العناصر التي عليها علامة صح ✓ فقط من مكتبة Stremio الخام */
+function parseEpisodeFromVideoId(videoId: string | null): number {
+  if (!videoId || !videoId.trim()) return 0;
+  const parts = videoId.trim().split(':');
+  if (parts.length >= 3) {
+    const ep = Number(parts[parts.length - 1]);
+    if (Number.isFinite(ep) && ep > 0 && ep < 5000) return Math.floor(ep);
+  }
+  return 0;
+}
+
+/** استخراج كل الأعمال التي فتحها أو شاهدها المستخدم (حتى بدون إضافتها للمكتبة أو بدون علامة صح) */
 export function extractStremioWatchedItems(rawLibrary: unknown): StremioWatchedItem[] {
   if (!Array.isArray(rawLibrary)) return [];
 
@@ -81,7 +91,6 @@ export function extractStremioWatchedItems(rawLibrary: unknown): StremioWatchedI
   for (const entry of rawLibrary) {
     if (!entry || typeof entry !== 'object') continue;
     const item = entry as Record<string, any>;
-    if (item.removed === true) continue;
 
     const name = typeof item.name === 'string' ? item.name.trim() : '';
     const id = typeof item._id === 'string' ? item._id.trim() : '';
@@ -91,7 +100,8 @@ export function extractStremioWatchedItems(rawLibrary: unknown): StremioWatchedI
     const state = item.state && typeof item.state === 'object' ? item.state : {};
 
     let watchedCount = 0;
-    let lastVideoId: string | null = typeof state.video_id === 'string' ? state.video_id : null;
+    let lastVideoId: string | null =
+      typeof state.video_id === 'string' && state.video_id.trim() ? state.video_id.trim() : null;
 
     if (typeof state.watched === 'string' && state.watched.trim()) {
       const parsed = parseStremioWatchedBitfield(state.watched);
@@ -99,17 +109,24 @@ export function extractStremioWatchedItems(rawLibrary: unknown): StremioWatchedI
       if (parsed.lastVideoId) lastVideoId = parsed.lastVideoId;
     }
 
-    // للأفلام: Stremio يسجّل علامة الصح عبر flaggedWatched أو timesWatched
-    if (watchedCount === 0 && type === 'movie') {
-      const flagged = Number(state.flaggedWatched) > 0;
-      const times = Number(state.timesWatched) > 0;
-      if (flagged || times) {
-        watchedCount = 1;
-      }
-    }
+    const flagged = Number(state.flaggedWatched) > 0 || state.flaggedWatched === true;
+    const times = Number(state.timesWatched) > 0;
+    const timeOffset = Number(state.timeOffset) > 0;
+    const hasVideoOpened = Boolean(lastVideoId);
+    const hasLastWatched = typeof state.lastWatched === 'string' && Boolean(state.lastWatched.trim());
+    const stateEp = Number(state.episode) > 0 ? Math.floor(Number(state.episode)) : 0;
+    const videoEp = parseEpisodeFromVideoId(lastVideoId);
 
-    // نهتم فقط بالعناصر التي عليها علامة صح واحدة على الأقل
-    if (watchedCount <= 0) continue;
+    const anyWatchActivity =
+      watchedCount > 0 || flagged || times || timeOffset || hasVideoOpened || hasLastWatched || stateEp > 0;
+
+    if (!anyWatchActivity) continue;
+
+    if (type === 'movie') {
+      watchedCount = Math.max(watchedCount, 1);
+    } else {
+      watchedCount = Math.max(watchedCount, videoEp, stateEp, 1);
+    }
 
     results.push({
       id,
@@ -117,10 +134,17 @@ export function extractStremioWatchedItems(rawLibrary: unknown): StremioWatchedI
       type,
       poster: typeof item.poster === 'string' && item.poster.trim() ? item.poster.trim() : null,
       watchedCount,
-      lastWatched: typeof state.lastWatched === 'string' ? state.lastWatched : null,
+      lastWatched: hasLastWatched ? state.lastWatched : null,
       lastVideoId,
     });
   }
+
+  // ترتيب الأحدث مشاهدة أولاً لضمان التقاط آخر التحديثات دائماً
+  results.sort((a, b) => {
+    const ta = a.lastWatched ? Date.parse(a.lastWatched) || 0 : 0;
+    const tb = b.lastWatched ? Date.parse(b.lastWatched) || 0 : 0;
+    return tb - ta;
+  });
 
   return results;
 }
@@ -343,14 +367,14 @@ async function lookupAniListSingleAnime(item: StremioWatchedItem) {
 export async function resolveStremioNewAnime(items: StremioWatchedItem[]): Promise<ResolvedStremioNewAnime[]> {
   const candidates = items
     .filter(it => it && it.watchedCount > 0 && typeof it.name === 'string' && it.name.trim().length >= 2)
-    .slice(0, 20);
+    .slice(0, 80);
 
   const resolved: ResolvedStremioNewAnime[] = [];
   const seenAnilistIds = new Set<number>();
 
-  // تشغيل على دفعات صغيرة (3 بالتوازي) لتفادي حد الطلبات 429
-  for (let i = 0; i < candidates.length; i += 3) {
-    const batch = candidates.slice(i, i + 3);
+  // تشغيل على دفعات (5 بالتوازي) لتغطية كل المكتبة بسرعة دون تجاوز حد الطلبات
+  for (let i = 0; i < candidates.length; i += 5) {
+    const batch = candidates.slice(i, i + 5);
     const batchResults = await Promise.all(
       batch.map(async item => {
         const match = await lookupAniListSingleAnime(item);
@@ -368,8 +392,8 @@ export async function resolveStremioNewAnime(items: StremioWatchedItem[]): Promi
         ...match,
       });
     }
-    if (i + 3 < candidates.length) {
-      await new Promise(r => setTimeout(r, 350));
+    if (i + 5 < candidates.length) {
+      await new Promise(r => setTimeout(r, 250));
     }
   }
 
