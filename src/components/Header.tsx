@@ -45,36 +45,36 @@ export const Header: React.FC<HeaderProps> = ({ animeList, onOpenAddModal, onRes
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 self-start md:self-center">
+          <div className="flex flex-wrap items-center gap-2.5 self-start md:self-center">
             {googleAuth && <GoogleAccountButton auth={googleAuth} />}
             <button
               onClick={() => {
                 import('../utils/exportHtml').then(m => m.exportOfflineHTML(animeList));
               }}
               title="تحميل كود وقاعدة بيانات السجل كملف HTML أوفلاين"
-              className="flex items-center gap-1.5 px-3 py-2 bg-gradient-to-r from-purple-900/60 to-indigo-900/60 hover:from-purple-800/80 hover:to-indigo-800/80 text-purple-200 border border-purple-500/40 rounded-lg text-xs sm:text-sm font-medium transition-all shadow-md active:scale-95 cursor-pointer"
+              className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-purple-900/60 to-indigo-900/60 hover:from-purple-800/80 hover:to-indigo-800/80 text-purple-200 border border-purple-500/40 rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-md active:scale-95 cursor-pointer"
             >
               <Download className="w-4 h-4 text-purple-300" />
-              <span className="hidden sm:inline">تحميل السجل (Offline)</span>
-              <span className="sm:hidden">تحميل</span>
+              <span>نسخة أوفلاين (HTML)</span>
             </button>
             <button
               onClick={onOpenAddModal}
-              className="flex items-center gap-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs sm:text-sm font-medium transition-all shadow-lg shadow-purple-600/20 active:scale-95 cursor-pointer"
+              className="flex items-center gap-2 px-4 py-2.5 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-lg shadow-purple-600/20 active:scale-95 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>إضافة أنمي جديد</span>
             </button>
             <button
               onClick={() => {
-                if (window.confirm("هل أنت تأكد من استعادة البيانات الأولية الأساسية؟")) {
+                if (window.confirm("هل أنت متأكد من تصفير السجل وإعادة ضبطه؟")) {
                   onResetData();
                 }
               }}
-              title="استعادة السجل الأولي"
-              className="p-2 text-slate-400 hover:text-slate-200 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-lg text-xs transition-all active:scale-95 cursor-pointer"
+              title="إعادة ضبط السجل"
+              className="flex items-center gap-2 px-3.5 py-2.5 text-slate-300 hover:text-white bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-xl text-xs sm:text-sm font-medium transition-all active:scale-95 cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
+              <span>تصفير السجل</span>
             </button>
           </div>
         </div>

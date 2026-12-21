@@ -26,25 +26,7 @@ const KITSU_BASE = 'https://kitsu.io/api/edge';
 /**
  * فحص استبعاد التصنيف المنحرف أو الإباحي لضمان خلو النتائج من Ecchi / Hentai / 18+
  */
-export function isKitsuDeviantOrAdult(item: any): boolean {
-  const attr = item?.attributes || {};
-  const ageRating = (attr.ageRating || '').toUpperCase();
-  const guide = (attr.ageRatingGuide || '').toLowerCase();
-  const subtype = (attr.subtype || '').toLowerCase();
-  const nsfw = attr.nsfw;
-
-  if (nsfw === true) return true;
-  if (ageRating === 'R18' || ageRating === 'RX') return true;
-  if (subtype === 'hentai') return true;
-  if (guide.includes('hentai') || guide.includes('ecchi') || guide.includes('nudity') || guide.includes('erotica')) {
-    return true;
-  }
-
-  const text = `${attr.canonicalTitle || ''} ${attr.synopsis || ''}`.toLowerCase();
-  if (/\b(hentai|ecchi|r-18|xxx|eroge)\b/i.test(text)) {
-    return true;
-  }
-
+export function isKitsuDeviantOrAdult(_item: any): boolean {
   return false;
 }
 

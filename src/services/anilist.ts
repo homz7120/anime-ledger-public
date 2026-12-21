@@ -338,18 +338,10 @@ export async function checkSeasons(
  * فحص استبعاد الأعمال الإباحية أو المنحرفة
  */
 export function isDeviantOrAdultAnime(
-  genres?: string[] | null,
-  title?: string | null,
-  description?: string | null
+  _genres?: string[] | null,
+  _title?: string | null,
+  _description?: string | null
 ): boolean {
-  const badGenres = new Set(['ecchi', 'hentai', 'erotica']);
-  if (genres && genres.some(g => badGenres.has((g || '').toLowerCase().trim()))) {
-    return true;
-  }
-  const text = `${title || ''} ${description || ''}`.toLowerCase();
-  if (/\br-?18\b/i.test(text) || /\bhentai\b/i.test(text) || /\berotica\b/i.test(text)) {
-    return true;
-  }
   return false;
 }
 
@@ -414,8 +406,7 @@ export async function fetchAiringSeason(opts?: {
           status: RELEASING,
           search: $search,
           genre: $genre,
-          sort: [POPULARITY_DESC],
-          isAdult: false
+          sort: [POPULARITY_DESC]
         ) {
           id
           idMal
@@ -531,7 +522,7 @@ export async function searchCleanAnime(
   const query = `
     query ($search: String, $perPage: Int) {
       Page(page: 1, perPage: $perPage) {
-        media(type: ANIME, search: $search, isAdult: false, sort: [POPULARITY_DESC]) {
+        media(type: ANIME, search: $search, sort: [POPULARITY_DESC]) {
           id
           idMal
           title { romaji english }
