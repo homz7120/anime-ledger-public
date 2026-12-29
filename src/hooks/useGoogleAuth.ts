@@ -16,7 +16,11 @@ export interface GoogleAuthState {
   publicEdition: boolean;
   loading: boolean;
   error: string | null;
-  signInWithEmail: (email: string, password: string) => Promise<GoogleAuthUser | null>;
+  signInWithEmail: (
+    email: string,
+    password: string,
+    mode?: 'login' | 'register' | 'auto'
+  ) => Promise<GoogleAuthUser | null>;
   signInWithCredential: (credential: string) => Promise<GoogleAuthUser | null>;
   logout: () => Promise<void>;
 }
@@ -60,13 +64,13 @@ export function useGoogleAuth(onToast?: (msg: string) => void): GoogleAuthState 
   }, []);
 
   const signInWithEmail = useCallback(
-    async (email: string, password: string): Promise<GoogleAuthUser | null> => {
+    async (email: string, password: string, mode: 'login' | 'register' | 'auto' = 'auto'): Promise<GoogleAuthUser | null> => {
       setError(null);
       try {
         const res = await fetch('/api/auth/email', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: email.trim(), password }),
+          body: JSON.stringify({ email: email.trim(), password, mode }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.user) {

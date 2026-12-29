@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimeItem, AnimeSeasonProgress, AnimeStatus } from '../types';
 import { STATUSES } from '../data/constants';
 import { getAnimeMetadata } from '../data/preWatchMetadata';
@@ -55,6 +55,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
   const [editingRating, setEditingRating] = useState(false);
   const [showPreWatchDetails, setShowPreWatchDetails] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [episodeDraft, setEpisodeDraft] = useState(String(anime.watchedEps || 0));
 
   const statusMeta = STATUSES[anime.status] || STATUSES.watchlater;
   const isSecret = anime.category === 'secret';
@@ -62,10 +63,23 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
 
   const watched = Math.max(0, anime.watchedEps || 0);
   const total = Math.max(0, Number(anime.episodes) || 0);
+  const meta = useMemo(() => getAnimeMetadata(anime), [anime]);
+
+  useEffect(() => setEpisodeDraft(String(watched)), [anime.id, watched]);
+
+  const commitEpisodeDraft = () => {
+    const parsed = Number.parseInt(episodeDraft, 10);
+    if (!Number.isFinite(parsed)) {
+      setEpisodeDraft(String(watched));
+      return;
+    }
+    const next = total > 0 ? Math.min(total, Math.max(0, parsed)) : Math.max(0, parsed);
+    setEpisodeDraft(String(next));
+    onUpdateEpisode(anime.id, next);
+  };
   const progressPercent = total > 0 ? Math.min(100, Math.round((watched / total) * 100)) : 0;
 
   // Compute strictly separate Global & Personal / Predicted ratings
-  const meta = getAnimeMetadata(anime);
   const globalScore = anime.globalRating ?? meta.globalRating;
   const personalScore = (anime.rating !== null && anime.rating !== undefined) ? `${anime.rating}/10` : null;
   const predictedMatch = `${meta.predictedMatch}% توافق`;
@@ -411,12 +425,17 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                 type="number"
                 min={0}
                 max={total > 0 ? total : undefined}
-                value={watched}
-                onChange={(e) => {
-                  const val = parseInt(e.target.value, 10);
-                  if (!isNaN(val)) onUpdateEpisode(anime.id, val);
+                value={episodeDraft}
+                onChange={e => setEpisodeDraft(e.target.value)}
+                onBlur={commitEpisodeDraft}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
                 }}
-                className="w-16 bg-slate-900 border border-slate-800 text-slate-100 text-xs font-mono rounded-md px-2 py-1 text-center focus:outline-none focus:border-purple-500"
+                onClick={e => e.stopPropagation()}
+                className="w-16 bg-slate-900 border border-slate-800 text-slate-100 text-base sm:text-xs font-mono rounded-md px-2 py-1 text-center focus:outline-none focus:border-purple-500"
               />
               <span className="text-xs text-slate-500 font-mono">/ {total > 0 ? total.toLocaleString('ar-EG') : 'عدد غير معروف'}</span>
             </div>
@@ -515,7 +534,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                     setEditingRating(false);
                   }}
                   autoFocus
-                  className="w-14 bg-slate-900 border border-amber-500 text-amber-400 text-xs font-mono rounded px-1.5 py-0.5 text-center"
+                  className="w-14 bg-slate-900 border border-amber-500 text-amber-400 text-base sm:text-xs font-mono rounded px-1.5 py-0.5 text-center"
                 />
               ) : (
                 <button

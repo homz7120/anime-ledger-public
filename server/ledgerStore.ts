@@ -2,6 +2,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { hashUserId } from './auth';
 import { getSupabaseConfig } from './cloudAccounts';
+import { assertSupabaseOk, parseSupabaseJson, supabaseFetch, SupabaseUpstreamError } from './supabaseFetch';
 
 export interface StoredLedger {
   animeList: unknown[];
@@ -21,31 +22,33 @@ export function getLedgerFilePath(userId?: string | null): string {
 export async function readLedgerStore(userId?: string | null): Promise<StoredLedger | null> {
   const sb = getSupabaseConfig();
   if (sb && userId && userId.trim()) {
-    try {
-      const key = `u_${hashUserId(userId.trim())}`;
-      const res = await fetch(
-        `${sb.url}/rest/v1/anime_ledgers?user_key=eq.${encodeURIComponent(key)}&select=anime_list,updated_at&limit=1`,
-        {
-          headers: {
-            apikey: sb.key,
-            Authorization: `Bearer ${sb.key}`,
-            Accept: 'application/json',
-          },
-        }
-      );
-      if (res.ok) {
-        const rows = await res.json();
-        if (Array.isArray(rows) && rows.length > 0 && Array.isArray(rows[0].anime_list)) {
-          return {
-            animeList: rows[0].anime_list,
-            updatedAt: typeof rows[0].updated_at === 'string' ? rows[0].updated_at : new Date().toISOString(),
-          };
-        }
-        return null;
+    const key = `u_${hashUserId(userId.trim())}`;
+    const res = await supabaseFetch(
+      `${sb.url}/rest/v1/anime_ledgers?user_key=eq.${encodeURIComponent(key)}&select=anime_list,updated_at&limit=1`,
+      {
+        headers: {
+          apikey: sb.key,
+          Authorization: `Bearer ${sb.key}`,
+          Accept: 'application/json',
+        },
       }
-    } catch {
-      // Fallback to local store on transient network error
+    );
+    await assertSupabaseOk(res, 'ledger read');
+    const rows = await parseSupabaseJson<Array<{ anime_list?: unknown; updated_at?: unknown }>>(
+      res,
+      'ledger read'
+    );
+    if (!Array.isArray(rows)) {
+      throw new SupabaseUpstreamError('Supabase ledger read returned an invalid response.', 502);
     }
+    if (rows.length === 0) return null;
+    if (!Array.isArray(rows[0]?.anime_list)) {
+      throw new SupabaseUpstreamError('Supabase ledger row contains an invalid anime list.', 502);
+    }
+    return {
+      animeList: rows[0].anime_list,
+      updatedAt: typeof rows[0].updated_at === 'string' ? rows[0].updated_at : new Date().toISOString(),
+    };
   }
 
   const filePath = getLedgerFilePath(userId);
@@ -70,28 +73,23 @@ export async function writeLedgerStore(
 ): Promise<StoredLedger> {
   const sb = getSupabaseConfig();
   if (sb && userId && userId.trim()) {
-    try {
-      const key = `u_${hashUserId(userId.trim())}`;
-      const res = await fetch(`${sb.url}/rest/v1/anime_ledgers?on_conflict=user_key`, {
-        method: 'POST',
-        headers: {
-          apikey: sb.key,
-          Authorization: `Bearer ${sb.key}`,
-          'Content-Type': 'application/json',
-          Prefer: 'resolution=merge-duplicates,return=minimal',
-        },
-        body: JSON.stringify({
-          user_key: key,
-          anime_list: animeList,
-          updated_at: updatedAt,
-        }),
-      });
-      if (res.ok) {
-        return { animeList, updatedAt };
-      }
-    } catch {
-      // Fallback to local store
-    }
+    const key = `u_${hashUserId(userId.trim())}`;
+    const res = await supabaseFetch(`${sb.url}/rest/v1/anime_ledgers?on_conflict=user_key`, {
+      method: 'POST',
+      headers: {
+        apikey: sb.key,
+        Authorization: `Bearer ${sb.key}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal',
+      },
+      body: JSON.stringify({
+        user_key: key,
+        anime_list: animeList,
+        updated_at: updatedAt,
+      }),
+    });
+    await assertSupabaseOk(res, 'ledger write');
+    return { animeList, updatedAt };
   }
 
   const filePath = getLedgerFilePath(userId);

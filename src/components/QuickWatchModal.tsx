@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Dices, Play, Plus, Sparkles, X } from 'lucide-react';
 import { AnimeItem } from '../types';
-import { CATEGORY_COLORS, STATUSES } from '../data/constants';
+import { getCategoryMeta, STATUSES } from '../data/constants';
 
 type PickerMode = 'all' | 'watching' | 'short' | 'watchlater';
 
@@ -29,7 +29,7 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
   const [pickIndex, setPickIndex] = useState(0);
 
   const candidates = useMemo(() => {
-    const base = animeList.filter(a => a.category !== 'secret' && a.status !== 'done');
+    const base = animeList.filter(a => a.category !== 'secret' && a.status !== 'done' && a.status !== 'upcoming');
     if (mode === 'watching') return base.filter(a => a.status === 'watching' || a.status === 'partial');
     if (mode === 'short') return base.filter(a => a.episodes > 0 && a.episodes <= 13);
     if (mode === 'watchlater') return base.filter(a => a.status === 'watchlater' || a.category === 'watchlater');
@@ -39,7 +39,7 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
   if (!isOpen) return null;
 
   const picked = candidates.length > 0 ? candidates[pickIndex % candidates.length] : null;
-  const catMeta = picked ? CATEGORY_COLORS[picked.category] : null;
+  const catMeta = picked ? getCategoryMeta(picked.category) : null;
   const statusMeta = picked ? STATUSES[picked.status] : null;
   const mins = picked?.episodeMinutes || 23;
 

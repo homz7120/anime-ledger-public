@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimeItem, AnimeSeasonProgress, AnimeStatus, SeasonInfo } from '../types';
 import { INITIAL_ANIME_DATA } from '../data/initialAnime';
 import { applyVerifiedEpisodeAudits } from '../data/episodeAudits';
-import { CATEGORY_COLORS } from '../data/constants';
+import { getCategoryMeta } from '../data/constants';
 import {
   DELETED_KEY,
   STORAGE_KEY,
@@ -63,15 +63,62 @@ function loadInitialState(): AnimeItem[] {
 export type SyncStatus = 'idle' | 'saving' | 'saved' | 'offline';
 
 export function useAnimeLedger(authUserId: string | null = null) {
-  const [animeList, setAnimeList] = useState<AnimeItem[]>([]);
+  const [animeList, setAnimeList] = useState<AnimeItem[]>(loadInitialState);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const listRef = useRef(animeList);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSync = useRef<{ authUserId: string; updatedAt: string; body: string } | null>(null);
+  const activeUserId = useRef(authUserId);
+  activeUserId.current = authUserId;
   const hydratedFromServer = useRef(false);
   const skipNextServerPush = useRef(false);
+  const previousAuthUserId = useRef<string | null>(null);
+
+  const flushPendingSync = useCallback((keepalive: boolean) => {
+    if (syncTimer.current) clearTimeout(syncTimer.current);
+    syncTimer.current = null;
+    const pending = pendingSync.current;
+    if (!pending) return;
+    pendingSync.current = null;
+    fetch('/api/ledger', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: pending.body,
+      keepalive,
+    })
+      .then(res => {
+        if (activeUserId.current !== pending.authUserId) return;
+        if (res.ok) {
+          setSyncStatus('saved');
+          setLastSyncedAt(pending.updatedAt);
+        } else {
+          setSyncStatus('offline');
+        }
+      })
+      .catch(() => {
+        if (activeUserId.current === pending.authUserId) setSyncStatus('offline');
+      });
+  }, []);
+
+  useEffect(() => {
+    const flushWhenHidden = () => {
+      if (document.visibilityState === 'hidden') flushPendingSync(true);
+    };
+    const flushOnPageHide = () => flushPendingSync(true);
+    window.addEventListener('pagehide', flushOnPageHide);
+    document.addEventListener('visibilitychange', flushWhenHidden);
+    return () => {
+      window.removeEventListener('pagehide', flushOnPageHide);
+      document.removeEventListener('visibilitychange', flushWhenHidden);
+    };
+  }, [flushPendingSync]);
+
+  useEffect(() => {
+    if (!authUserId) saveList(animeList);
+  }, [animeList, authUserId]);
 
   useEffect(() => {
     if (!authUserId) return;
@@ -84,23 +131,18 @@ export function useAnimeLedger(authUserId: string | null = null) {
     safeSet(`${LEDGER_UPDATED_AT_KEY}:${authUserId}`, updatedAt);
     setSyncStatus('saving');
     if (syncTimer.current) clearTimeout(syncTimer.current);
-    syncTimer.current = setTimeout(() => {
-      fetch('/api/ledger', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ animeList, updatedAt }),
-      })
-        .then(res => {
-          if (res.ok) {
-            setSyncStatus('saved');
-            setLastSyncedAt(updatedAt);
-          } else {
-            setSyncStatus('offline');
-          }
-        })
-        .catch(() => setSyncStatus('offline'));
-    }, 500);
-  }, [animeList, authUserId]);
+    pendingSync.current = {
+      authUserId,
+      updatedAt,
+      body: JSON.stringify({ animeList, updatedAt }),
+    };
+    syncTimer.current = setTimeout(() => flushPendingSync(false), 500);
+    return () => {
+      if (syncTimer.current) clearTimeout(syncTimer.current);
+      syncTimer.current = null;
+      if (pendingSync.current?.authUserId === authUserId) pendingSync.current = null;
+    };
+  }, [animeList, authUserId, flushPendingSync]);
 
   useEffect(() => {
     let active = true;
@@ -108,12 +150,19 @@ export function useAnimeLedger(authUserId: string | null = null) {
 
     if (!authUserId) {
       skipNextServerPush.current = true;
-      listRef.current = [];
-      setAnimeList([]);
+      if (previousAuthUserId.current) {
+        const localList = loadInitialState();
+        listRef.current = localList;
+        setAnimeList(localList);
+      }
+      previousAuthUserId.current = null;
       setLastSyncedAt(null);
       setSyncStatus('idle');
       return;
     }
+    previousAuthUserId.current = authUserId;
+    listRef.current = [];
+    setAnimeList([]);
 
     const syncInitial = async () => {
       try {
@@ -144,7 +193,7 @@ export function useAnimeLedger(authUserId: string | null = null) {
       } catch {
         if (active) setSyncStatus('offline');
       } finally {
-        hydratedFromServer.current = true;
+        if (active) hydratedFromServer.current = true;
       }
     };
     syncInitial();
@@ -220,7 +269,7 @@ export function useAnimeLedger(authUserId: string | null = null) {
         const copy = [...list];
         copy[idx] = updated;
         commit(copy);
-        showToast(`📌 تم نقل أنمي "${updated.name}" إلى قائمة "${CATEGORY_COLORS[targetCat].label}"!`);
+        showToast(`📌 تم نقل أنمي "${updated.name}" إلى قائمة "${getCategoryMeta(targetCat).label}"!`);
         return updated;
       }
       return null;

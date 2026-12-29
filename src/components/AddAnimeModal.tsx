@@ -61,7 +61,7 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
     setNameEn(item.nameEn);
     setEpisodes(item.episodes > 0 ? item.episodes : 0);
     setMediaFormat(item.format ?? null);
-    setEpisodeCountError(item.episodes > 0 ? null : 'لم يوفّر المصدر عدد الحلقات. أدخله يدويًا قبل الحفظ؛ لن نفترض رقمًا غير موثّق.');
+    setEpisodeCountError(null);
     setEpisodeMinutes(item.episodeMinutes ?? null);
     setSynopsis(item.synopsis || '');
     // تقييم MAL هو تقييم عالمي، وليس تقييمك الشخصي
@@ -74,8 +74,8 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    if (!Number.isFinite(episodes) || episodes < 1) {
-      setEpisodeCountError('أدخل عدد الحلقات المعروف قبل الحفظ، أو ابحث عن العمل في مصدر آخر.');
+    if (!Number.isFinite(episodes) || episodes < 0) {
+      setEpisodeCountError('عدد الحلقات لا يمكن أن يكون سالباً.');
       return;
     }
 
@@ -84,10 +84,12 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
     onAddAnime({
       name: name.trim(),
       nameEn: nameEn.trim() || name.trim(),
-      episodes: Math.max(1, episodes),
+      episodes: Math.max(0, episodes),
       mediaFormat,
       episodeMinutes,
-      watchedEps: status === 'done' ? Math.max(1, episodes) : Math.min(Math.max(0, watchedEps), Math.max(1, episodes)),
+      watchedEps: episodes > 0
+        ? Math.min(Math.max(0, status === 'done' ? episodes : watchedEps), episodes)
+        : Math.max(0, watchedEps),
       category,
       status,
       rating: parsedRating === null || isNaN(parsedRating) ? null : Math.min(10, Math.max(0, parsedRating)),
@@ -241,13 +243,28 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
               {episodeCountError && <p role="alert" className="mb-2 text-[10px] leading-relaxed text-amber-300">{episodeCountError}</p>}
               <input
                 type="number"
-                min={1}
+                min={0}
                 value={episodes}
                 onChange={e => {
                   const value = parseInt(e.target.value, 10);
                   const safeValue = Number.isFinite(value) ? value : 0;
                   setEpisodes(Math.max(0, safeValue));
-                  setEpisodeCountError(safeValue > 0 ? null : 'أدخل عدد الحلقات المعروف قبل الحفظ.');
+                  setEpisodeCountError(null);
+                }}
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 font-mono focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs text-slate-300 block mb-1">الحلقات المشاهدة</label>
+              <input
+                type="number"
+                min={0}
+                max={episodes > 0 ? episodes : undefined}
+                value={watchedEps}
+                onChange={e => {
+                  const value = parseInt(e.target.value, 10);
+                  setWatchedEps(Number.isFinite(value) ? Math.max(0, value) : 0);
                 }}
                 className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 font-mono focus:outline-none"
               />

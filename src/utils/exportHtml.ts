@@ -1,11 +1,18 @@
 import { AnimeItem } from '../types';
+import { getCategoryMeta } from '../data/constants';
+
+export function getOfflineCategoryOptions(animeList: Array<Pick<AnimeItem, 'category'>>) {
+  return [...new Set(animeList.map(anime => anime.category || 'misc'))]
+    .sort((a, b) => a.localeCompare(b))
+    .map(key => ({ key, label: getCategoryMeta(key).label, icon: getCategoryMeta(key).icon }));
+}
 
 export function exportOfflineHTML(animeList: AnimeItem[]) {
   const total = animeList.length;
   const done = animeList.filter(a => a.status === 'done').length;
   const watching = animeList.filter(a => a.status === 'watching').length;
   const paused = animeList.filter(a => a.status === 'paused' || a.status === 'partial').length;
-  const later = animeList.filter(a => a.status === 'watchlater').length;
+  const later = animeList.filter(a => a.status === 'watchlater' || a.status === 'upcoming').length;
   const activeTotal = total - later;
   const percent = activeTotal > 0 ? Math.round((done / activeTotal) * 100) : 0;
   const dateStr = new Date().toLocaleDateString('ar-SA', {
@@ -17,13 +24,15 @@ export function exportOfflineHTML(animeList: AnimeItem[]) {
 
   // Escape '<' so a title/synopsis containing </script> cannot break out of the inline script
   const animeListJson = JSON.stringify(animeList, null, 2).replace(/</g, '\\u003c');
+  const categoryOptions = getOfflineCategoryOptions(animeList);
+  const categoryOptionsJson = JSON.stringify(categoryOptions).replace(/</g, '\\u003c');
 
   const htmlContent = `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>السجل الشامل للأنميات V12.1 — Offline Local Database</title>
+  <title>السجل الشامل للأنميات V15 — Offline Local Database</title>
   <style>
     :root {
       --bg-main: #020617;
@@ -292,10 +301,10 @@ export function exportOfflineHTML(animeList: AnimeItem[]) {
     .card-thumb {
       width: 48px;
       height: 64px;
-      object-cover: cover;
+      object-fit: cover;
       border-radius: 0.4rem;
       border: 1px solid #1e293b;
-      shrink: 0;
+      flex-shrink: 0;
       background: #090d16;
     }
     .card-details {
@@ -448,7 +457,7 @@ export function exportOfflineHTML(animeList: AnimeItem[]) {
         <div>
           <div class="offline-badge-bar">
             <span class="offline-indicator"></span>
-            <span>OFFLINE LOCAL DATABASE INTERFACE — V12.1</span>
+            <span>OFFLINE LOCAL DATABASE INTERFACE — V15</span>
           </div>
           <h1>السجل الشامل للأنميات</h1>
           <p class="subtitle">نسخة محلية مستقلة بالكامل • السجل محفوظ محلياً (${dateStr})</p>
@@ -513,16 +522,7 @@ export function exportOfflineHTML(animeList: AnimeItem[]) {
       </div>
 
       <!-- Category Filter Chips -->
-      <div class="chips-group" id="categoryChips">
-        <button class="chip active" onclick="filterCategory('all', this)">الكل</button>
-        <button class="chip" onclick="filterCategory('classic', this)">📜 كلاسيكيات</button>
-        <button class="chip" onclick="filterCategory('heavy', this)">⚔️ أعمال ثقيلة</button>
-        <button class="chip" onclick="filterCategory('action', this)">⚡ أكشن وشونين</button>
-        <button class="chip" onclick="filterCategory('romance', this)">🌸 رومانسي ودراما</button>
-        <button class="chip" onclick="filterCategory('psychological', this)">🧠 نفسي وغموض</button>
-        <button class="chip" onclick="filterCategory('watchlater', this)">⏳ للمشاهدة لاحقاً</button>
-        <button class="chip" onclick="filterCategory('secret', this)">🔒 السري</button>
-      </div>
+      <div class="chips-group" id="categoryChips"></div>
     </div>
   </div>
 
@@ -564,7 +564,8 @@ export function exportOfflineHTML(animeList: AnimeItem[]) {
       return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
     const INITIAL_DATA = ${animeListJson};
-    const STORAGE_KEY = 'anime_ledger_v12_1_offline_data';
+    const CATEGORY_OPTIONS = ${categoryOptionsJson};
+    const STORAGE_KEY = 'anime_ledger_v15_offline_data';
 
     // Load from local storage or initial
     let animeData = (() => {
@@ -583,24 +584,32 @@ export function exportOfflineHTML(animeList: AnimeItem[]) {
     let sortBy = 'default';
     let isTableView = false;
 
-    const CATEGORY_NAMES = {
-      classic: 'كلاسيكيات وتحف عابرة للأجيال',
-      heavy: 'أعمال ملحمية وثقيلة',
-      action: 'أكشن ومغامرات وشونين',
-      romance: 'رومانسي وشريحة من الحياة',
-      psychological: 'نفسي وفلسفي وسوداوي',
-      watchlater: 'قائمة الانتظار والمشاهدة لاحقاً',
-      misc: 'أعمال متنوعة أخرى',
-      secret: 'أعمال مصنفة خاصة'
-    };
+    const CATEGORY_NAMES = Object.fromEntries(CATEGORY_OPTIONS.map(option => [option.key, option.label]));
 
     const STATUS_INFO = {
       done: { label: 'مكتمل', color: '#10b981', bg: 'rgba(16, 185, 129, 0.2)' },
       watching: { label: 'يتابع حالياً', color: '#f59e0b', bg: 'rgba(245, 158, 11, 0.2)' },
       paused: { label: 'متوقف مؤقتاً', color: '#f43f5e', bg: 'rgba(244, 63, 94, 0.2)' },
       partial: { label: 'مكتمل جزئياً', color: '#fb923c', bg: 'rgba(251, 146, 60, 0.2)' },
+      upcoming: { label: 'قادم', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.2)' },
       watchlater: { label: 'للمشاهدة لاحقاً', color: '#94a3b8', bg: 'rgba(148, 163, 184, 0.2)' }
     };
+
+    function renderCategoryChips() {
+      const root = document.getElementById('categoryChips');
+      const all = document.createElement('button');
+      all.className = 'chip active';
+      all.textContent = 'الكل';
+      all.addEventListener('click', () => filterCategory('all', all));
+      root.appendChild(all);
+      CATEGORY_OPTIONS.forEach(option => {
+        const button = document.createElement('button');
+        button.className = 'chip';
+        button.textContent = option.icon + ' ' + option.label;
+        button.addEventListener('click', () => filterCategory(option.key, button));
+        root.appendChild(button);
+      });
+    }
 
     function saveState() {
       try {
@@ -641,7 +650,7 @@ export function exportOfflineHTML(animeList: AnimeItem[]) {
       const done = animeData.filter(a => a.status === 'done').length;
       const watching = animeData.filter(a => a.status === 'watching').length;
       const paused = animeData.filter(a => a.status === 'paused' || a.status === 'partial').length;
-      const later = animeData.filter(a => a.status === 'watchlater').length;
+      const later = animeData.filter(a => a.status === 'watchlater' || a.status === 'upcoming').length;
       const activeTotal = total - later;
       const percent = activeTotal > 0 ? Math.round((done / activeTotal) * 100) : 0;
 
@@ -697,7 +706,14 @@ export function exportOfflineHTML(animeList: AnimeItem[]) {
 
     function renderPeakSection() {
       const peakBox = document.getElementById('peakSection');
-      const peakItems = animeData.filter(a => a.rating && Number(a.rating) > 9);
+      const peakItems = animeData.filter(a =>
+        Number(a.watchedEps) > 0 &&
+        Number(a.rating) > 9 &&
+        a.status !== 'watchlater' &&
+        a.status !== 'upcoming' &&
+        a.category !== 'watchlater' &&
+        a.category !== 'secret'
+      );
 
       if (peakItems.length === 0) {
         peakBox.style.display = 'none';
@@ -812,9 +828,9 @@ export function exportOfflineHTML(animeList: AnimeItem[]) {
       const sInfo = STATUS_INFO[item.status] || STATUS_INFO.watchlater;
 
       return \`
-        <div class="anime-card" onclick="this.querySelector('.card-desc-box')?.classList.toggle('hidden')">
+        <div class="anime-card" onclick="const desc=this.querySelector('.card-desc'); if(desc) desc.classList.toggle('hidden')">
           <div class="card-top">
-            \${item.imageUrl ? \`<img src="\${esc(item.imageUrl)}" class="card-thumb" alt="\${esc(item.name)}" />\` : ''}
+            \${item.imageUrl ? \`<img src="\${esc(item.imageUrl)}" class="card-thumb" alt="\${esc(item.name)}" onerror="this.style.display='none'" />\` : ''}
             <div class="card-details">
               <div class="card-name">\${esc(item.name)}</div>
               <div class="card-name-en">\${esc(item.nameEn || '')}</div>
@@ -846,6 +862,7 @@ export function exportOfflineHTML(animeList: AnimeItem[]) {
     }
 
     // Initial load
+    renderCategoryChips();
     updateStats();
     renderAll();
   </script>
@@ -857,7 +874,7 @@ export function exportOfflineHTML(animeList: AnimeItem[]) {
   const a = document.createElement('a');
   a.href = url;
   const isoDate = new Date().toISOString().slice(0, 10);
-  a.download = `Ultimate_Master_Ledger_V12.1_Offline_${isoDate}.html`;
+  a.download = `Ultimate_Master_Ledger_V15_Offline_${isoDate}.html`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

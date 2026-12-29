@@ -523,7 +523,7 @@ export function sanitizeAndDeduplicate(items: AnimeItem[], syncWith?: AnimeItem[
         init => (init.nameEn && lower(init.nameEn) === enLower) || (init.name && lower(init.name) === arLower)
       );
       if (match) {
-        if ((finalItem.category === 'watchlater' || finalItem.category === 'misc') && match.category && match.category !== 'watchlater' && match.category !== 'misc') {
+        if (finalItem.category === 'watchlater' && match.category && match.category !== 'watchlater' && match.category !== 'misc') {
           finalItem.category = match.category;
         }
         if (!finalItem.synopsis && match.synopsis) finalItem.synopsis = match.synopsis;
@@ -532,18 +532,7 @@ export function sanitizeAndDeduplicate(items: AnimeItem[], syncWith?: AnimeItem[
       }
     }
 
-    if (finalItem.category === 'misc') {
-      const text = `${enLower} ${arLower} ${lower(finalItem.synopsis)}`;
-      if (/monogatari|مونوغاتاري|psycho|mystery|horror|غموض|نفسي|رعب/.test(text)) {
-        finalItem.category = 'psychological';
-      } else if (/chihayafuru|شيهيافورو|nakamura|klutzy|lara|لارا|romance|school|slice|رومانسي|مدرس|دافئ/.test(text)) {
-        finalItem.category = 'romance';
-      } else if (/titan|war|history|epic|heavy|حرب|ملحم|تاريخ/.test(text)) {
-        finalItem.category = 'heavy';
-      } else {
-        finalItem.category = 'action';
-      }
-    }
+    if (typeof finalItem.category !== 'string' || !finalItem.category.trim()) finalItem.category = 'misc';
 
     if (key && seenNames.has(key)) continue;
     if (key) seenNames.add(key);
@@ -682,7 +671,7 @@ export function reconcileSeasonProgress(
 }
 
 /** تحويل نص التصنيف (عربي/إنجليزي) إلى قيمة التصنيف */
-export function parseCategory(raw: string, fallback: AnimeCategory = 'action'): AnimeCategory {
+export function parseCategory(raw: string, fallback: AnimeCategory = 'misc'): AnimeCategory {
   const c = lower(raw);
   if (c.includes('sports') || c.includes('رياض')) return 'sports';
   if (c.includes('horror') || c.includes('رعب')) return 'horror';
@@ -705,7 +694,7 @@ export function parseCategory(raw: string, fallback: AnimeCategory = 'action'): 
   if (c.includes('watchlater') || c.includes('لاحق') || c.includes('انتظار')) return 'watchlater';
   if (c.includes('secret') || c.includes('كتمان')) return 'secret';
   if (c.includes('misc') || c.includes('متفرق') || c.includes('متنوع')) return 'misc';
-  return fallback;
+  return raw.trim() || fallback;
 }
 
 /**

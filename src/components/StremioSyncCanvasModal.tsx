@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { AnimeItem } from '../types';
-import { CATEGORY_COLORS, STATUSES } from '../data/constants';
+import { getCategoryMeta, STATUSES } from '../data/constants';
 import {
   buildStremioDiffFingerprint,
   buildStremioSyncDiff,
@@ -79,9 +79,10 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
   const [selectedUpdateIds, setSelectedUpdateIds] = useState<Set<number>>(new Set());
   const [selectedNewIds, setSelectedNewIds] = useState<Set<number>>(new Set());
   const [showIgnoredNonAnime, setShowIgnoredNonAnime] = useState(false);
+  const scanningRef = useRef(false);
 
   useEffect(() => {
-    if (initialDiff) {
+    if (initialDiff && !scanningRef.current) {
       setDiff(initialDiff);
       setSelectedUpdateIds(new Set(initialDiff.proposals.map(p => p.animeId)));
       setSelectedNewIds(new Set(initialDiff.newAnimeProposals.map(n => n.anilistId)));
@@ -123,6 +124,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
   };
 
   const runSync = async (activeKey: string) => {
+    scanningRef.current = true;
     setLoading(true);
     setResolvingAnime(false);
     setError(null);
@@ -152,9 +154,20 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
         setResolvingAnime(false);
       }
     } catch (err: any) {
-      setError(err?.message || 'تعذر جلب البيانات من Stremio.');
+      const errorMessage = err?.message || '';
+      if (/انتهت جلسة|auth.?key.*invalid|invalid.*auth.?key|unauthori[sz]ed|session.*(?:expired|invalid)/i.test(errorMessage)) {
+        persistSession('', '');
+        setDiff(null);
+        setSelectedUpdateIds(new Set());
+        setSelectedNewIds(new Set());
+        setError('انتهت جلسة Stremio. سجّل الدخول مجدداً للمتابعة.');
+      } else {
+        setError(errorMessage || 'تعذر جلب البيانات من Stremio.');
+      }
       setLoading(false);
       setResolvingAnime(false);
+    } finally {
+      scanningRef.current = false;
     }
   };
 
@@ -554,7 +567,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                         {newAnimeProposals.map(item => {
                           const checked = selectedNewIds.has(item.anilistId);
                           const statusLabel = STATUSES[item.proposedStatus]?.label || item.proposedStatus;
-                          const catLabel = CATEGORY_COLORS[item.proposedCategory]?.label || item.proposedCategory;
+                          const catLabel = getCategoryMeta(item.proposedCategory).label;
                           return (
                             <label
                               key={item.anilistId}

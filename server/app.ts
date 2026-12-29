@@ -19,7 +19,7 @@ import { getSupabaseConfig, loginOrRegisterCloudAccount } from './cloudAccounts'
 
 export async function createApp() {
   const app = express();
-  app.set('trust proxy', true);
+  app.set('trust proxy', 1);
 
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
@@ -49,12 +49,17 @@ export async function createApp() {
       const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
       const name = typeof req.body?.name === 'string' ? req.body.name.trim() : undefined;
-      const { user, created } = await loginOrRegisterCloudAccount(email, password, name);
+      const mode = req.body?.mode ?? 'auto';
+      if (!['login', 'register', 'auto'].includes(mode)) {
+        res.status(400).json({ error: 'وضع تسجيل الحساب غير صالح.' });
+        return;
+      }
+      const { user, created } = await loginOrRegisterCloudAccount(email, password, name, mode);
       const token = createSessionToken(user);
       setSessionCookie(res, token);
       res.json({ user, created });
     } catch (err: any) {
-      res.status(401).json({ error: err?.message || 'تعذر تسجيل الدخول.' });
+      res.status(err?.status || 401).json({ error: err?.message || 'تعذر تسجيل الدخول.' });
     }
   });
 
@@ -150,7 +155,7 @@ export async function createApp() {
     }
   });
 
-  app.get('/api/ledger', async (req, res, next) => {
+  app.get('/api/ledger', rateLimit({ windowMs: 60_000, max: 120 }), async (req, res, next) => {
     try {
       const user = getSessionUser(req);
       if (isPublicEdition() && !user) {
@@ -168,7 +173,7 @@ export async function createApp() {
     }
   });
 
-  app.put('/api/ledger', async (req, res, next) => {
+  app.put('/api/ledger', rateLimit({ windowMs: 60_000, max: 120 }), async (req, res, next) => {
     try {
       const { animeList, updatedAt } = req.body ?? {};
       if (!Array.isArray(animeList)) {

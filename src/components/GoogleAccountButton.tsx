@@ -51,6 +51,7 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
   const [showModal, setShowModal] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [emailMode, setEmailMode] = useState<'login' | 'register'>('login');
   const [submitting, setSubmitting] = useState(false);
   const gsiBtnRef = useRef<HTMLDivElement>(null);
 
@@ -92,7 +93,7 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
     if (!email.trim() || !password || submitting) return;
     setSubmitting(true);
     try {
-      const signedIn = await auth.signInWithEmail(email.trim(), password);
+      const signedIn = await auth.signInWithEmail(email.trim(), password, emailMode);
       if (signedIn) {
         setPassword('');
         setShowModal(false);
@@ -214,16 +215,28 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
               )}
 
               <button
+                type="button"
+                onClick={() => setEmailMode(mode => mode === 'login' ? 'register' : 'login')}
+                className="w-full text-xs font-medium text-sky-300 hover:text-sky-200 cursor-pointer"
+              >
+                {emailMode === 'login' ? 'إنشاء حساب جديد' : 'تسجيل الدخول'}
+              </button>
+
+              <button
                 type="submit"
                 disabled={submitting}
                 className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50 cursor-pointer shadow-lg shadow-sky-950/40"
               >
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Cloud className="h-4 w-4" />}
-                <span>{submitting ? 'جارٍ الدخول والمزامنة...' : 'دخول / إنشاء حساب سحابي'}</span>
+                <span>
+                  {submitting
+                    ? 'جارٍ الدخول والمزامنة...'
+                    : emailMode === 'login' ? 'تسجيل الدخول' : 'إنشاء حساب جديد'}
+                </span>
               </button>
 
               <p className="text-center text-[10px] text-slate-500">
-                إذا كانت أول مرة لهذا البريد سيُنشأ الحساب تلقائياً، وتبقى الجلسة مسجلة لمدة سنة كاملة وبياناتك لا تُحذف أبداً.
+                تبقى الجلسة مسجلة لمدة سنة كاملة، وبياناتك محفوظة في حسابك.
               </p>
             </form>
 

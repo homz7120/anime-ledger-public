@@ -6,7 +6,7 @@ import { AnimeItemSummary, buildSystemInstruction } from '../gemini/systemPrompt
 import { fetchJikanAnime } from '../jikan';
 
 const MAX_LIST_ITEMS = 1000;
-const MAX_HISTORY = 30;
+const MAX_HISTORY = 20;
 
 export async function chatHandler(req: Request, res: Response) {
   try {
@@ -114,11 +114,15 @@ export async function chatHandler(req: Request, res: Response) {
         action: { type: string; payload: Record<string, unknown> },
         fallbackText: string
       ) => {
+        const firstTurnContent = geminiResponse.candidates?.[0]?.content;
+        if (!firstTurnContent) {
+          return res.json({ text: fallbackText, action });
+        }
         const { response: secondTurn } = await callGeminiWithRetry(ai, {
           preferredModel: modelUsed,
           contents: [
             ...formattedContents,
-            geminiResponse.candidates![0].content,
+            firstTurnContent,
             {
               role: 'user',
               parts: [{ functionResponse: { id: call.id, name: call.name, response: functionResult } }],
@@ -159,17 +163,21 @@ export async function chatHandler(req: Request, res: Response) {
         const args = call.args as {
           items: Array<{ rawTitle: string; status?: string; category?: string }>;
         };
-        const rawItems = Array.isArray(args.items) ? args.items : [];
+        const rawItems = Array.isArray(args.items) ? args.items.slice(0, 25) : [];
 
-        // Enforce fetching for all anime in parallel
-        const enrichedItems = await Promise.all(
-          rawItems.map(async (it) => ({
-            rawTitle: it.rawTitle,
-            status: it.status || 'watchlater',
-            category: it.category || 'romance',
-            fetchedData: await fetchJikanAnime(it.rawTitle),
-          }))
-        );
+        const enrichedItems = [];
+        for (let index = 0; index < rawItems.length; index += 4) {
+          const batch = rawItems.slice(index, index + 4);
+          const enrichedBatch = await Promise.all(
+            batch.map(async (it) => ({
+              rawTitle: it.rawTitle,
+              status: it.status || 'watchlater',
+              category: it.category || 'misc',
+              fetchedData: await fetchJikanAnime(it.rawTitle),
+            }))
+          );
+          enrichedItems.push(...enrichedBatch);
+        }
 
         return replyWithAction(
           {
@@ -193,7 +201,7 @@ export async function chatHandler(req: Request, res: Response) {
         const args = call.args as { rawTitle: string; status?: string; category?: string };
         const rawTitle = args.rawTitle;
         const status = args.status || 'watchlater';
-        const category = args.category || 'action';
+        const category = args.category || 'misc';
         const fetchedData = await fetchJikanAnime(rawTitle);
 
         return replyWithAction(

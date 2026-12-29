@@ -14,14 +14,31 @@ export interface AuthUser {
 
 const SESSION_COOKIE_NAME = 'anime_ledger_session';
 const SESSION_MAX_AGE_SECONDS = 365 * 24 * 60 * 60; // سنة كاملة (البيانات نفسها لا تُحذف أبداً)
+let ephemeralSessionSecret: string | null = null;
+const configuredSessionSecret =
+  process.env.SESSION_SECRET?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+if (!configuredSessionSecret && process.env.NODE_ENV === 'production') {
+  console.warn(
+    'SESSION_SECRET is not configured; sessions will use an ephemeral secret and become invalid after restart.'
+  );
+}
 
 function getSessionSecret(): string {
-  const seed =
-    process.env.SESSION_SECRET?.trim() ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
-    process.env.GOOGLE_CLIENT_ID?.trim() ||
-    'anime-ledger-persistent-session-secret-v1';
-  return crypto.createHash('sha256').update(`session-key:${seed}`).digest('hex');
+  const seed = process.env.SESSION_SECRET?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const fallback =
+    process.env.NODE_ENV === 'test'
+      ? 'anime-ledger-deterministic-test-session-secret'
+      : getEphemeralSessionSecret();
+  const effectiveSeed = seed || fallback;
+  return crypto.createHash('sha256').update(`session-key:${effectiveSeed}`).digest('hex');
+}
+
+function getEphemeralSessionSecret(): string {
+  if (!ephemeralSessionSecret) {
+    ephemeralSessionSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return ephemeralSessionSecret;
 }
 
 export function getGoogleClientId(): string | null {

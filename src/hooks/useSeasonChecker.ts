@@ -124,6 +124,17 @@ export function useSeasonChecker(
     [run, listRef]
   );
 
+  const checkIds = useCallback(
+    (ids: number[], opts: { silent?: boolean } = {}) => {
+      const idsToCheck = new Set(ids);
+      run(listRef.current.filter(item => idsToCheck.has(item.id)), {
+        silent: opts.silent,
+        markTimestamp: false,
+      });
+    },
+    [run, listRef]
+  );
+
   const cancel = useCallback(() => {
     controllerRef.current?.abort();
     controllerRef.current = null;
@@ -142,5 +153,5 @@ export function useSeasonChecker(
 
   useEffect(() => () => controllerRef.current?.abort(), []);
 
-  return { progress, lastCheckedAt, checkAll, checkQuick, checkOne, cancel };
+  return { progress, lastCheckedAt, checkAll, checkQuick, checkOne, checkIds, cancel };
 }

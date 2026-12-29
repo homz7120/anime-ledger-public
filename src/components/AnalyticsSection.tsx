@@ -115,7 +115,7 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList })
   const upPct = ((upcomingEps / sumAllActive) * 100).toFixed(1);
   const unwatchedPct = ((unwatchedEps / sumAllActive) * 100).toFixed(1);
 
-  const copyGeminiPrompt = () => {
+  const copyGeminiPrompt = async () => {
     const jsonStr = JSON.stringify(
       animeList.map(a => ({
         id: a.id,
@@ -162,10 +162,34 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList })
 
     const fullPrompt = `أريدك أن تعمل كمحلل بيانات خبير في الأنمي. هذه هي مصفوفة بيانات أنمياتي بفرمتة JSON:\n\n\`\`\`json\n${jsonStr}\n\`\`\`\n\nأريد منك الإجابة على أي أسئلة أحتاجها بناءً على هذه القائمة وطباعة تقرير ذكي بالإيجابيات. هل أنت مستعد؟`;
 
-    navigator.clipboard.writeText(fullPrompt).then(() => {
+    const fallbackCopy = () => {
+      const textArea = document.createElement('textarea');
+      textArea.value = fullPrompt;
+      textArea.setAttribute('readonly', '');
+      textArea.style.position = 'fixed';
+      textArea.style.opacity = '0';
+      document.body.appendChild(textArea);
+      textArea.select();
+      const copied = document.execCommand('copy');
+      document.body.removeChild(textArea);
+      if (!copied) throw new Error('Clipboard copy was rejected');
+    };
+
+    try {
+      if (navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(fullPrompt);
+        } catch {
+          fallbackCopy();
+        }
+      } else {
+        fallbackCopy();
+      }
       setCopied(true);
       setTimeout(() => setCopied(false), 3000);
-    });
+    } catch {
+      setCopied(false);
+    }
   };
 
   return (

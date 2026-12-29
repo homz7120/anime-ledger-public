@@ -74,6 +74,7 @@ async function fetchAniListFallbackSingle(animeName: string): Promise<JikanAnime
         format
         episodes
         duration
+        genres
         averageScore
         description(asHtml: false)
         coverImage { large medium }
@@ -97,6 +98,7 @@ async function fetchAniListFallbackSingle(animeName: string): Promise<JikanAnime
           nameEn: media.title?.english || media.title?.romaji || cleanQ,
           episodes: Number(media.episodes) > 0 ? Number(media.episodes) : 0,
           episodeMinutes: normalizeEpisodeMinutes(media.duration),
+          genres: Array.isArray(media.genres) ? media.genres.slice(0, 4) : [],
           synopsis: rawDesc ? (rawDesc.length > 180 ? rawDesc.slice(0, 180) + '...' : rawDesc) : 'لا يوجد وصف متاح.',
           rating: media.averageScore ? Math.round((media.averageScore / 10) * 10) / 10 : null,
           imageUrl: media.coverImage?.large || media.coverImage?.medium || null,
@@ -113,13 +115,19 @@ async function fetchAniListFallbackSingle(animeName: string): Promise<JikanAnime
 }
 
 /**
- * دالة البحث التلقائي عن بيانات الأنمي عبر الإنترنت بواسطة مكتبة Jikan API مع دعم الاحتياطي التلقائي
+ * Fetch detail metadata in the same AniList, Jikan, Kitsu order as search.
  */
 export async function fetchAnimeDetails(animeName: string): Promise<JikanAnimeResult | null> {
   const cleanQ = cleanSearchQuery(animeName);
   const cacheKey = cleanQ.toLowerCase();
   const cached = getCached(detailsCache, cacheKey);
   if (cached) return cached;
+
+  const aniList = await fetchAniListFallbackSingle(cleanQ);
+  if (aniList) {
+    setCached(detailsCache, cacheKey, aniList);
+    return aniList;
+  }
 
   try {
     const response = await fetchWithTimeout(
@@ -139,6 +147,7 @@ export async function fetchAnimeDetails(animeName: string): Promise<JikanAnimeRe
           nameEn: anime.title_english || anime.title || cleanQ,
           episodes: Number(anime.episodes) > 0 ? Number(anime.episodes) : 0,
           episodeMinutes: normalizeEpisodeMinutes(anime.duration),
+          genres: Array.isArray(anime.genres) ? anime.genres.map((genre: any) => genre.name).filter(Boolean).slice(0, 4) : [],
           synopsis: anime.synopsis ? (anime.synopsis.slice(0, 180) + '...') : 'لا يوجد وصف متاح.',
           rating: anime.score ? Math.round(anime.score * 10) / 10 : null,
           imageUrl: anime.images?.jpg?.large_image_url || anime.images?.jpg?.image_url || null,
@@ -150,16 +159,11 @@ export async function fetchAnimeDetails(animeName: string): Promise<JikanAnimeRe
     }
   } catch (error: any) {
     if (error?.name !== 'AbortError') {
-      console.warn('Jikan API notice, switching to AniList fallback:', error?.message || error);
+      console.warn('Jikan API detail fallback notice:', error?.message || error);
     }
   }
 
-  // سلسلة احتياطية: AniList ثم Kitsu إذا تعذر المصدران السابقان.
-  const aniList = await fetchAniListFallbackSingle(cleanQ);
-  if (aniList) {
-    setCached(detailsCache, cacheKey, aniList);
-    return aniList;
-  }
+  // Kitsu is the final fallback after AniList and Jikan.
   const kitsu = await searchKitsuAnimeList(cleanQ, 1);
   if (kitsu[0]) {
     setCached(detailsCache, cacheKey, kitsu[0]);

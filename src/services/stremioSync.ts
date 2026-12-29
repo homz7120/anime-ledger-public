@@ -3,7 +3,7 @@
  * قاعدة صارمة: لا يُنقص أي حلقة ولا يمس الأعمال غير المعلّم عليها في Stremio.
  */
 import { AnimeCategory, AnimeItem, AnimeStatus } from '../types';
-import { normalizeSearchText } from '../lib/animeList';
+import { applyProgress, normalizeSearchText } from '../lib/animeList';
 import { inferGenreCategory } from '../data/constants';
 
 export interface StremioWatchedItem {
@@ -57,6 +57,31 @@ export interface StremioSyncDiff {
   newAnimeProposals: StremioNewAnimeProposal[];
   unchangedMatchedCount: number;
   unmatchedWatched: StremioWatchedItem[];
+}
+
+export function finalizeProposalWithSimulation(
+  anime: AnimeItem,
+  proposal: StremioSyncProposal
+): StremioSyncProposal | null {
+  const simulated = applyProgress(anime, proposal.proposedWatched);
+  const progressState = (item: AnimeItem) =>
+    JSON.stringify({
+      watchedEps: item.watchedEps,
+      status: item.status,
+      seasonProgress: item.seasonProgress?.map(part => [
+        part.key,
+        part.includeInSeriesTotal,
+        part.watchedEpisodes,
+      ]),
+    });
+
+  if (progressState(anime) === progressState(simulated)) return null;
+  return {
+    ...proposal,
+    proposedWatched: simulated.watchedEps,
+    deltaEpisodes: Math.max(0, simulated.watchedEps - anime.watchedEps),
+    proposedStatus: simulated.status,
+  };
 }
 
 export async function stremioLogin(email: string, password: string): Promise<{ authKey: string; email: string }> {
@@ -231,6 +256,13 @@ export function buildStremioSyncDiff(
     }
 
     matchedAnimeIds.add(matched.id);
+    const mediaFormat = (matched.mediaFormat || '').toUpperCase();
+    if (
+      ['MOVIE', 'OVA'].includes(mediaFormat) ||
+      (item.type === 'movie' && matched.episodes > 1)
+    ) {
+      continue;
+    }
     const currentWatched = Math.max(0, Number(matched.watchedEps) || 0);
     const totalEpisodes = Math.max(0, Number(matched.episodes) || 0);
     const cappedWatched =
@@ -238,13 +270,10 @@ export function buildStremioSyncDiff(
 
     if (cappedWatched <= currentWatched) continue;
 
-    const existing = proposalsByAnimeId.get(matched.id);
-    if (existing && existing.proposedWatched >= cappedWatched) continue;
-
     const proposedStatus: AnimeStatus =
       totalEpisodes > 0 && cappedWatched >= totalEpisodes ? 'done' : 'watching';
 
-    proposalsByAnimeId.set(matched.id, {
+    const finalized = finalizeProposalWithSimulation(matched, {
       animeId: matched.id,
       animeName: matched.name,
       animeNameEn: matched.nameEn || matched.name,
@@ -259,12 +288,18 @@ export function buildStremioSyncDiff(
       proposedStatus,
       lastWatched: item.lastWatched,
     });
+    if (!finalized) continue;
+    const existing = proposalsByAnimeId.get(matched.id);
+    if (existing && existing.proposedWatched >= finalized.proposedWatched) continue;
+    proposalsByAnimeId.set(matched.id, finalized);
   }
 
   const proposals = Array.from(proposalsByAnimeId.values()).sort(
     (a, b) => b.deltaEpisodes - a.deltaEpisodes
   );
-  const unchangedMatchedCount = Math.max(0, matchedAnimeIds.size - proposals.length);
+  const unchangedMatchedCount = Array.from(matchedAnimeIds).filter(
+    animeId => !proposalsByAnimeId.has(animeId)
+  ).length;
 
   return {
     proposals,

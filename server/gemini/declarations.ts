@@ -17,7 +17,7 @@ export const addAnimeDeclaration: FunctionDeclaration = {
       },
       category: {
         type: Type.STRING,
-        description: 'تصنيف الأنمي الأنسب: action, romance, heavy, classic, psychological, watchlater, misc, secret',
+        description: 'التصنيف المستنتج من أنواع العمل في بيانات AniList/Jikan. لا تستخدم قوائم تصنيف ثابتة ولا تستبدل النوع غير المعروف بـ action.',
       },
     },
     required: ['rawTitle'],
@@ -46,7 +46,7 @@ export const addMultipleAnimeDeclaration: FunctionDeclaration = {
             },
             category: {
               type: Type.STRING,
-              description: 'التصنيف الأنسب للأنمي بناءً على نوعه: action, romance, heavy, classic, psychological, watchlater, misc, secret',
+              description: 'التصنيف المستنتج من أنواع العمل في بيانات AniList/Jikan. لا تستخدم قوائم تصنيف ثابتة ولا تستبدل النوع غير المعروف بـ action.',
             },
           },
           required: ['rawTitle'],
@@ -82,7 +82,7 @@ export const updateProgressDeclaration: FunctionDeclaration = {
 
 export const moveCategoryDeclaration: FunctionDeclaration = {
   name: 'move_category',
-  description: 'نقل أو تصنيف أنمي موجود أو جديد إلى القائمة/التصنيف المناسب (مثل: action, romance, heavy, classic, psychological, watchlater, misc, secret).',
+  description: 'نقل أو تصنيف أنمي موجود أو جديد إلى التصنيف الذي يحدده المستخدم، مع الحفاظ على أسماء التصنيفات الديناميكية.',
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -92,7 +92,7 @@ export const moveCategoryDeclaration: FunctionDeclaration = {
       },
       targetCategory: {
         type: Type.STRING,
-        description: 'اسم القائمة أو التصنيف المستهدف: action (أكشن), romance (رومانسي), heavy (عمالقة/دراما), classic (كلاسيكيات), psychological (غموض/نفسي/رعب), watchlater (المشاهدة لاحقاً), misc (متنوع), secret (طي الكتمان)',
+        description: 'اسم التصنيف المستهدف كما حدده المستخدم، بما في ذلك التصنيفات الديناميكية.',
       },
     },
     required: ['titleQuery', 'targetCategory'],

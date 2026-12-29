@@ -338,11 +338,16 @@ export async function checkSeasons(
  * فحص استبعاد الأعمال الإباحية أو المنحرفة
  */
 export function isDeviantOrAdultAnime(
-  _genres?: string[] | null,
-  _title?: string | null,
-  _description?: string | null
+  genres?: string[] | null,
+  title?: string | null,
+  description?: string | null
 ): boolean {
-  return false;
+  if (genres?.some(genre => /^(ecchi|hentai|erotica|pornographic|adult)$/i.test(genre.trim()))) {
+    return true;
+  }
+  return /(?:^|[^a-z0-9])(?:r[\s-]?18|18\+|ecchi|hentai|erotica|pornographic)(?:$|[^a-z0-9])/i.test(
+    `${title || ''} ${description || ''}`
+  );
 }
 
 import { fetchKitsuAiring, searchKitsuAnime } from './kitsuApi';

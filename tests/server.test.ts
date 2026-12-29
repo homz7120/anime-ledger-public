@@ -9,10 +9,20 @@ import { rateLimit } from '../server/rateLimit';
 let server: Server;
 let base = '';
 let tempDir = '';
+let priorSupabaseEnv: Record<string, string | undefined> = {};
 
 beforeAll(async () => {
   process.env.NODE_ENV = 'production';
+  process.env.PUBLIC_EDITION = 'false';
   delete process.env.GEMINI_API_KEY;
+  priorSupabaseEnv = {
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+  };
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  delete process.env.SUPABASE_ANON_KEY;
   tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'anime-ledger-test-'));
   process.env.LEDGER_DATA_PATH = path.join(tempDir, 'ledger.json');
   const app = await createApp();
@@ -25,6 +35,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete process.env.LEDGER_DATA_PATH;
+  delete process.env.PUBLIC_EDITION;
+  for (const [key, value] of Object.entries(priorSupabaseEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
   await fs.rm(tempDir, { recursive: true, force: true });
   await new Promise<void>(resolve => server.close(() => resolve()));
 });
@@ -75,6 +90,39 @@ describe('API', () => {
     });
     const body = await r.json();
     expect(body.fallback).toBe(true);
+  });
+
+  it('honors explicit email register and login modes', async () => {
+    const credentials = { email: 'mode-test@example.test', password: 'valid-pass-123' };
+    const register = await fetch(`${base}/api/auth/email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...credentials, name: 'Mode Test', mode: 'register' }),
+    });
+    expect(register.status).toBe(200);
+    expect(await register.json()).toMatchObject({ created: true, user: { email: credentials.email } });
+
+    const duplicate = await fetch(`${base}/api/auth/email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...credentials, mode: 'register' }),
+    });
+    expect(duplicate.status).toBe(409);
+
+    const login = await fetch(`${base}/api/auth/email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...credentials, mode: 'login' }),
+    });
+    expect(login.status).toBe(200);
+    expect(await login.json()).toMatchObject({ created: false, user: { email: credentials.email } });
+
+    const missingLogin = await fetch(`${base}/api/auth/email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'missing@example.test', password: credentials.password, mode: 'login' }),
+    });
+    expect(missingLogin.status).toBe(401);
   });
 
   it('مسار API غير معروف يرجع JSON 404', async () => {

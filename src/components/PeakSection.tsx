@@ -1,73 +1,34 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { AnimeItem } from '../types';
 import { Trophy, Star, Sparkles } from 'lucide-react';
-import { PEAK_ITEMS } from '../data/constants';
 
 interface PeakSectionProps {
   animeList: AnimeItem[];
 }
 
+export function selectPeakAnime(animeList: AnimeItem[]): AnimeItem[] {
+  const seen = new Set<string>();
+  return animeList
+    .filter(anime =>
+      anime.watchedEps > 0 &&
+      Number(anime.rating) > 9 &&
+      anime.status !== 'watchlater' &&
+      anime.status !== 'upcoming' &&
+      anime.category !== 'watchlater' &&
+      anime.category !== 'secret'
+    )
+    .filter(anime => {
+      const key = (anime.nameEn || anime.name).toLowerCase().trim();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => Number(b.rating) - Number(a.rating));
+}
+
 export const PeakSection: React.FC<PeakSectionProps> = ({ animeList }) => {
-  // 1. Filter all anime whose personal rating exceeds 9 (> 9)
-  const highRatedAnime = animeList.filter(
-    (anime) =>
-      anime.rating !== null &&
-      anime.rating !== undefined &&
-      !isNaN(Number(anime.rating)) &&
-      Number(anime.rating) > 9
-  );
-
-  // 2. Build a unified, deduplicated list
-  const seenKeys = new Set<string>();
-  const peakList: Array<{
-    id?: number;
-    name: string;
-    nameEn?: string;
-    rating?: number | null;
-    category?: string;
-    imageUrl?: string | null;
-  }> = [];
-
-  // Add high-rated anime from the ledger first
-  for (const anime of highRatedAnime) {
-    const key = (anime.nameEn || anime.name || '').toLowerCase().trim();
-    if (!seenKeys.has(key)) {
-      seenKeys.add(key);
-      peakList.push({
-        id: anime.id,
-        name: anime.name,
-        nameEn: anime.nameEn,
-        rating: anime.rating,
-        category: anime.category,
-        imageUrl: anime.imageUrl,
-      });
-    }
-  }
-
-  // Also merge any baseline items from PEAK_ITEMS (e.g. Hunter x Hunter, Attack on Titan)
-  for (const title of PEAK_ITEMS) {
-    const key = title.toLowerCase().trim();
-    if (!seenKeys.has(key)) {
-      const matched = animeList.find((a) => {
-        const en = (a.nameEn || '').toLowerCase();
-        const ar = (a.name || '').toLowerCase();
-        return en.includes(key) || ar.includes(key) || key.includes(en);
-      });
-
-      seenKeys.add(key);
-      peakList.push({
-        id: matched?.id,
-        name: matched ? matched.name : title,
-        nameEn: matched ? matched.nameEn : title,
-        rating: matched?.rating ?? null,
-        category: matched?.category,
-        imageUrl: matched?.imageUrl ?? null,
-      });
-    }
-  }
-
-  // Sort by rating descending (highest rating first)
-  peakList.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+  const [failedCoverIds, setFailedCoverIds] = useState<Set<number>>(() => new Set());
+  const peakList = selectPeakAnime(animeList);
 
   if (peakList.length === 0) {
     return null;
@@ -98,17 +59,18 @@ export const PeakSection: React.FC<PeakSectionProps> = ({ animeList }) => {
         </div>
 
         <div className="flex flex-wrap gap-2.5 pt-1">
-          {peakList.map((item, idx) => (
+          {peakList.map(item => (
             <div
-              key={`peak-${item.id || idx}-${item.nameEn || item.name}`}
+              key={`peak-${item.id}-${item.nameEn || item.name}`}
               className="bg-slate-950/90 border border-amber-500/25 hover:border-amber-400/60 px-3.5 py-2 rounded-xl text-xs font-medium text-amber-200 shadow-md flex items-center gap-2.5 hover:bg-amber-950/25 transition-all duration-200 group"
             >
-              {item.imageUrl ? (
+              {item.imageUrl && !failedCoverIds.has(item.id) ? (
                 <img
                   src={item.imageUrl}
                   alt={item.name}
                   referrerPolicy="no-referrer"
                   className="w-6 h-7 object-cover rounded border border-amber-500/30 shrink-0"
+                  onError={() => setFailedCoverIds(current => new Set(current).add(item.id))}
                 />
               ) : (
                 <span className="text-amber-400 text-sm group-hover:scale-125 transition-transform">

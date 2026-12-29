@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseAnimeUrl, searchJikanAnimeList } from '../src/services/jikanApi';
+import { fetchAnimeDetails, parseAnimeUrl, searchJikanAnimeList } from '../src/services/jikanApi';
 
 const jsonResponse = (body: unknown, ok = true) => ({
   ok,
@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 describe('anime search API fallback chain', () => {
-  it('falls through Jikan and AniList to Kitsu when earlier sources return no results', async () => {
+  it('tries AniList, Jikan, then Kitsu by request URL when earlier sources return no results', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse({ data: [] }))
       .mockResolvedValueOnce(jsonResponse({ data: { Page: { media: [] } } }))
@@ -34,6 +34,8 @@ describe('anime search API fallback chain', () => {
     const results = await searchJikanAnimeList('Cowboy Bebop');
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)).hostname))
+      .toEqual(['graphql.anilist.co', 'api.jikan.moe', 'kitsu.io']);
     expect(results).toHaveLength(1);
     expect(results[0].nameEn).toBe('Cowboy Bebop');
     expect(results[0].source).toBe('Kitsu');
@@ -51,6 +53,30 @@ describe('anime search API fallback chain', () => {
 
     await expect(searchJikanAnimeList('unknown title')).resolves.toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('uses the AniList, Jikan, Kitsu order for detail lookups too', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ data: { Media: null } }))
+      .mockResolvedValueOnce(jsonResponse({ data: [] }))
+      .mockResolvedValueOnce(jsonResponse({
+        data: [{
+          id: 'kitsu-detail-1',
+          attributes: {
+            canonicalTitle: 'Unique Detail Fixture',
+            titles: { en: 'Unique Detail Fixture' },
+            episodeCount: 8,
+            averageRating: '80',
+          },
+        }],
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const details = await fetchAnimeDetails('Unique Detail Fixture');
+
+    expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)).hostname))
+      .toEqual(['graphql.anilist.co', 'api.jikan.moe', 'kitsu.io']);
+    expect(details).toMatchObject({ nameEn: 'Unique Detail Fixture', source: 'Kitsu' });
   });
 
   it('parses AniList and MyAnimeList URLs accurately', () => {

@@ -4,6 +4,35 @@ import { hashPassword, verifyPassword } from '../server/cloudAccounts';
 import { getLedgerFilePath } from '../server/ledgerStore';
 
 describe('Cloud Save auth session tokens, password hashing & per-account ledger isolation', () => {
+  it('keeps session signing independent from the public Google client ID', () => {
+    const prior = {
+      NODE_ENV: process.env.NODE_ENV,
+      SESSION_SECRET: process.env.SESSION_SECRET,
+      SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+      GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+    };
+    try {
+      process.env.NODE_ENV = 'test';
+      delete process.env.SESSION_SECRET;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      process.env.GOOGLE_CLIENT_ID = 'public-client-one.apps.googleusercontent.com';
+      const token = createSessionToken({
+        sub: 'stable-user',
+        email: 'stable@example.com',
+        name: 'Stable User',
+        picture: null,
+      });
+
+      process.env.GOOGLE_CLIENT_ID = 'public-client-two.apps.googleusercontent.com';
+      expect(verifySessionToken(token)).toMatchObject({ sub: 'stable-user' });
+    } finally {
+      for (const [key, value] of Object.entries(prior)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
+
   it('signs and verifies a session token and rejects tampered tokens', () => {
     const token = createSessionToken({
       sub: 'google-user-12345',

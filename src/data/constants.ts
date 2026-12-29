@@ -36,7 +36,7 @@ export function getCategoryMeta(cat: string): CategoryMeta {
 
 /** تحويل تصنيفات AniList/MAL الإنجليزية إلى أقرب تصنيف أنمي حقيقي */
 export function inferGenreCategory(genres?: string[] | null): AnimeCategory {
-  if (!Array.isArray(genres) || genres.length === 0) return 'action';
+  if (!Array.isArray(genres) || genres.length === 0) return 'misc';
   const normalized = genres.map(g => String(g || '').toLowerCase().trim());
 
   const rules: Array<[RegExp, AnimeCategory]> = [
@@ -62,7 +62,7 @@ export function inferGenreCategory(genres?: string[] | null): AnimeCategory {
   for (const [pattern, category] of rules) {
     if (normalized.some(g => pattern.test(g))) return category;
   }
-  return 'action';
+  return 'misc';
 }
 
 export const STATUSES: Record<AnimeStatus, StatusMeta> = {
@@ -73,5 +73,3 @@ export const STATUSES: Record<AnimeStatus, StatusMeta> = {
   upcoming: { label: '○ قادماً', color: '#60a5fa', dot: '○' },
   watchlater: { label: '⏳ لاحقاً', color: '#ff9f43', dot: '⏳' },
 };
-
-export const PEAK_ITEMS: string[] = [];

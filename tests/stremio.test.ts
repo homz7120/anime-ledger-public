@@ -140,4 +140,44 @@ describe('Stremio watched parser and monotonic sync diff', () => {
     );
     expect(buildStremioDiffFingerprint(diff)).toBe('u:1:9|');
   });
+
+  it('emits no proposals on a re-scan after applying the prior proposal', () => {
+    const items = [{
+      id: 'tt2560140',
+      name: 'Attack on Titan',
+      type: 'series',
+      poster: null,
+      watchedCount: 9,
+      lastWatched: null,
+      lastVideoId: null,
+    }];
+    const ledger = [sampleAnime({ id: 1, episodes: 25, watchedEps: 5, status: 'watching' })];
+    const firstDiff = buildStremioSyncDiff(items, ledger);
+    expect(firstDiff.proposals).toHaveLength(1);
+
+    const appliedLedger = ledger.map(anime => ({
+      ...anime,
+      watchedEps: firstDiff.proposals[0].proposedWatched,
+      status: firstDiff.proposals[0].proposedStatus,
+    }));
+    const secondDiff = buildStremioSyncDiff(items, appliedLedger);
+
+    expect(secondDiff.proposals).toEqual([]);
+    expect(secondDiff.unchangedMatchedCount).toBe(1);
+  });
+
+  it('counts a matched anime only once when multiple unchanged Stremio records match it', () => {
+    const unchanged: AnimeItem[] = [
+      sampleAnime({ id: 1, nameEn: 'Attack on Titan', watchedEps: 20 }),
+    ];
+    const duplicateMatches = [
+      { id: 'tt-a', name: 'Attack on Titan', type: 'series', poster: null, watchedCount: 10, lastWatched: null, lastVideoId: null },
+      { id: 'tt-b', name: 'Attack on Titan', type: 'series', poster: null, watchedCount: 15, lastWatched: null, lastVideoId: null },
+    ];
+
+    const diff = buildStremioSyncDiff(duplicateMatches, unchanged);
+
+    expect(diff.proposals).toEqual([]);
+    expect(diff.unchangedMatchedCount).toBe(1);
+  });
 });

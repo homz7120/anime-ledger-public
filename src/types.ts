@@ -23,7 +23,8 @@ export type AnimeCategory =
   | 'heavy'
   | 'watchlater'
   | 'misc'
-  | 'secret';
+  | 'secret'
+  | (string & {});
 
 export type AnimeStatus = 
   | 'done'

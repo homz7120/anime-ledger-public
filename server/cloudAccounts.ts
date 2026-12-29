@@ -6,7 +6,37 @@
 import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
+import { assertSupabaseOk, parseSupabaseJson, supabaseFetch, SupabaseUpstreamError } from './supabaseFetch';
 import type { AuthUser } from './auth';
+
+export type EmailAuthMode = 'login' | 'register' | 'auto';
+
+function authError(message: string, status: number): Error & { status: number } {
+  return Object.assign(new Error(message), { status });
+}
+
+function scryptAsync(password: string, salt: string, keyLength: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, keyLength, (error, derivedKey) => {
+      if (error) reject(error);
+      else resolve(derivedKey);
+    });
+  });
+}
+
+async function hashPasswordAsync(password: string, salt = crypto.randomBytes(16).toString('hex')) {
+  return { salt, hash: (await scryptAsync(password, salt, 64)).toString('hex') };
+}
+
+async function verifyPasswordAsync(password: string, salt: string, expectedHash: string): Promise<boolean> {
+  try {
+    const derived = await scryptAsync(password, salt, 64);
+    const expected = Buffer.from(expectedHash, 'hex');
+    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
 
 export interface CloudAccountRecord {
   id: string;
@@ -84,7 +114,7 @@ async function writeLocalAccounts(accounts: Record<string, CloudAccountRecord>):
 async function findSupabaseAccount(email: string): Promise<CloudAccountRecord | null> {
   const sb = getSupabaseConfig();
   if (!sb) return null;
-  const res = await fetch(
+  const res = await supabaseFetch(
     `${sb.url}/rest/v1/anime_accounts?email=eq.${encodeURIComponent(email)}&select=*&limit=1`,
     {
       headers: {
@@ -94,24 +124,35 @@ async function findSupabaseAccount(email: string): Promise<CloudAccountRecord | 
       },
     }
   );
-  if (!res.ok) return null;
-  const rows = await res.json();
+  await assertSupabaseOk(res, 'account lookup');
+  const rows = await parseSupabaseJson<Array<Record<string, unknown>>>(res, 'account lookup');
+  if (!Array.isArray(rows)) {
+    throw new SupabaseUpstreamError('Supabase account lookup returned an invalid response.', 502);
+  }
   if (!Array.isArray(rows) || rows.length === 0) return null;
   const row = rows[0];
+  if (
+    typeof row.id !== 'string' ||
+    typeof row.email !== 'string' ||
+    typeof row.salt !== 'string' ||
+    typeof row.password_hash !== 'string'
+  ) {
+    throw new SupabaseUpstreamError('Supabase account row is incomplete.', 502);
+  }
   return {
     id: row.id,
     email: row.email,
-    name: row.name || row.email.split('@')[0],
+    name: typeof row.name === 'string' && row.name ? row.name : row.email.split('@')[0],
     salt: row.salt,
     passwordHash: row.password_hash,
-    createdAt: row.created_at,
+    createdAt: typeof row.created_at === 'string' ? row.created_at : '',
   };
 }
 
 async function createSupabaseAccount(record: CloudAccountRecord): Promise<void> {
   const sb = getSupabaseConfig();
   if (!sb) return;
-  const res = await fetch(`${sb.url}/rest/v1/anime_accounts`, {
+  const res = await supabaseFetch(`${sb.url}/rest/v1/anime_accounts`, {
     method: 'POST',
     headers: {
       apikey: sb.key,
@@ -128,11 +169,7 @@ async function createSupabaseAccount(record: CloudAccountRecord): Promise<void> 
       created_at: record.createdAt,
     }),
   });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    const hint = errText ? `: ${errText.slice(0, 140)}` : '';
-    throw new Error(`Supabase account error (${res.status})${hint}`);
-  }
+  await assertSupabaseOk(res, 'account creation');
 }
 
 /**
@@ -142,7 +179,8 @@ async function createSupabaseAccount(record: CloudAccountRecord): Promise<void> 
 export async function loginOrRegisterCloudAccount(
   rawEmail: string,
   password: string,
-  displayName?: string
+  displayName?: string,
+  mode: EmailAuthMode = 'auto'
 ): Promise<{ user: AuthUser; created: boolean }> {
   const email = normalizeEmail(rawEmail);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -152,12 +190,19 @@ export async function loginOrRegisterCloudAccount(
     throw new Error('كلمة المرور يجب أن تكون 6 أحرف على الأقل.');
   }
 
+  if (!['login', 'register', 'auto'].includes(mode)) {
+    throw authError('وضع تسجيل الحساب غير صالح.', 400);
+  }
+
   const sb = getSupabaseConfig();
   if (sb) {
     const existing = await findSupabaseAccount(email);
     if (existing) {
-      if (!verifyPassword(password, existing.salt, existing.passwordHash)) {
-        throw new Error('كلمة المرور غير صحيحة لهذا الحساب.');
+      if (mode === 'register') {
+        throw authError('يوجد حساب مسجل بهذا البريد الإلكتروني بالفعل.', 409);
+      }
+      if (!(await verifyPasswordAsync(password, existing.salt, existing.passwordHash))) {
+        throw authError('كلمة المرور غير صحيحة لهذا الحساب.', 401);
       }
       return {
         created: false,
@@ -170,7 +215,10 @@ export async function loginOrRegisterCloudAccount(
       };
     }
 
-    const { salt, hash } = hashPassword(password);
+    if (mode === 'login') {
+      throw authError('لا يوجد حساب بهذا البريد الإلكتروني.', 401);
+    }
+    const { salt, hash } = await hashPasswordAsync(password);
     const id = `email_${crypto.createHash('sha256').update(email).digest('hex').slice(0, 20)}`;
     const name = (displayName?.trim() || email.split('@')[0]).slice(0, 60);
     await createSupabaseAccount({
@@ -191,8 +239,11 @@ export async function loginOrRegisterCloudAccount(
   const accounts = await readLocalAccounts();
   const existing = accounts[email];
   if (existing) {
-    if (!verifyPassword(password, existing.salt, existing.passwordHash)) {
-      throw new Error('كلمة المرور غير صحيحة لهذا الحساب.');
+    if (mode === 'register') {
+      throw authError('يوجد حساب مسجل بهذا البريد الإلكتروني بالفعل.', 409);
+    }
+    if (!(await verifyPasswordAsync(password, existing.salt, existing.passwordHash))) {
+      throw authError('كلمة المرور غير صحيحة لهذا الحساب.', 401);
     }
     return {
       created: false,
@@ -205,7 +256,10 @@ export async function loginOrRegisterCloudAccount(
     };
   }
 
-  const { salt, hash } = hashPassword(password);
+  if (mode === 'login') {
+    throw authError('لا يوجد حساب بهذا البريد الإلكتروني.', 401);
+  }
+  const { salt, hash } = await hashPasswordAsync(password);
   const id = `email_${crypto.createHash('sha256').update(email).digest('hex').slice(0, 20)}`;
   const name = (displayName?.trim() || email.split('@')[0]).slice(0, 60);
   accounts[email] = {

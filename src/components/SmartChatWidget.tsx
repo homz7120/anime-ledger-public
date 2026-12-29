@@ -2,7 +2,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import { ChatMessage, AnimeItem, AnimeStatus } from '../types';
 import { askGemini, ChatHistoryItem } from '../services/geminiService';
 import { processSmartQuery } from '../services/smartAssistant';
-import { Bot, Send, X, MessageSquare, Sparkles, Loader2, Settings2, KeyRound, Save, ShieldCheck } from 'lucide-react';
+import { Bot, Send, X, MessageSquare, Sparkles, Loader2, Settings2, Save, ShieldCheck, Trash2 } from 'lucide-react';
+import { inferGenreCategory } from '../data/constants';
 
 interface SmartChatWidgetProps {
   animeList: AnimeItem[];
@@ -24,6 +25,25 @@ interface SmartChatWidgetProps {
 
 const getGeminiKeyStorage = (userId?: string | null) =>
   userId ? `anime-dashboard-gemini-key-v1:${userId}` : 'anime-dashboard-gemini-key-v1';
+
+const createWelcomeMessage = (): ChatMessage => ({
+  id: '1',
+  sender: 'bot',
+  text: 'مرحباً بك! أنا مساعد السجل الذكي. اختر المحرك المحلي للأوامر والإحصاءات أو Gemini للأسئلة الأوسع من إعدادات الذكاء.\nأستطيع الآن تلقائياً وبدقة:\n✨ تصنيف أي أنمي ونقله للقائمة الأنسب بناءً على التشريح السريع\n📦 إضافة عدة أعمال معاً دفعة واحدة للمشاهدة لاحقاً\n📝 تحديث تقدم المشاهدة وحساب الإحصائيات وتصدير السجل أوفلاين\n📡 اسألني: "ما الجديد في مواسمي؟" لمعرفة المواسم المعروضة والقادمة',
+  timestamp: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+});
+
+function readGeminiKey(userId?: string | null): string {
+  try {
+    return userId
+      ? localStorage.getItem(getGeminiKeyStorage(userId)) || ''
+      : localStorage.getItem(getGeminiKeyStorage()) ||
+          sessionStorage.getItem('anime-dashboard-gemini-key-v1') ||
+          '';
+  } catch {
+    return '';
+  }
+}
 
 export const SmartChatWidget: React.FC<SmartChatWidgetProps> = ({
   animeList,
@@ -47,39 +67,12 @@ export const SmartChatWidget: React.FC<SmartChatWidgetProps> = ({
       return 'gemini';
     }
   });
-  const [geminiApiKey, setGeminiApiKey] = useState(() => {
-    try {
-      return (
-        localStorage.getItem(getGeminiKeyStorage(authUserId)) ||
-        localStorage.getItem('anime-dashboard-gemini-key-v1') ||
-        sessionStorage.getItem('anime-dashboard-gemini-key-v1') ||
-        ''
-      );
-    } catch {
-      return '';
-    }
-  });
+  const [geminiApiKey, setGeminiApiKey] = useState(() => readGeminiKey(authUserId));
 
   useEffect(() => {
-    try {
-      const nextKey =
-        localStorage.getItem(getGeminiKeyStorage(authUserId)) ||
-        localStorage.getItem('anime-dashboard-gemini-key-v1') ||
-        sessionStorage.getItem('anime-dashboard-gemini-key-v1') ||
-        '';
-      setGeminiApiKey(nextKey);
-    } catch {
-      // ignore
-    }
+    setGeminiApiKey(readGeminiKey(authUserId));
   }, [authUserId]);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: '1',
-      sender: 'bot',
-      text: 'مرحباً بك! أنا مساعد السجل الذكي. اختر المحرك المحلي للأوامر والإحصاءات أو Gemini للأسئلة الأوسع من إعدادات الذكاء.\nأستطيع الآن تلقائياً وبدقة:\n✨ تصنيف أي أنمي ونقله للقائمة الأنسب بناءً على التشريح السريع\n📦 إضافة عدة أعمال معاً دفعة واحدة للمشاهدة لاحقاً\n📝 تحديث تقدم المشاهدة وحساب الإحصائيات وتصدير السجل أوفلاين\n📡 اسألني: "ما الجديد في مواسمي؟" لمعرفة المواسم المعروضة والقادمة',
-      timestamp: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
-    }
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [createWelcomeMessage()]);
 
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const lastDiscussedTitleRef = useRef<string | undefined>(undefined);
@@ -107,7 +100,8 @@ export const SmartChatWidget: React.FC<SmartChatWidgetProps> = ({
       .map(m => ({
         role: m.sender === 'user' ? 'user' : 'model',
         parts: [{ text: m.text }],
-      }));
+      }))
+      .slice(-20);
 
     setMessages(prev => [...prev, userMsg]);
     setInputQuery('');
@@ -152,7 +146,7 @@ export const SmartChatWidget: React.FC<SmartChatWidgetProps> = ({
             name: item.rawTitle,
             nameEn: item.fetchedData?.nameEn || item.rawTitle,
             status: item.status || 'watchlater',
-            category: item.category || 'romance',
+            category: item.category || inferGenreCategory(item.fetchedData?.genres),
             rating: null,
             globalRating: item.fetchedData?.rating ?? null,
             episodes: item.fetchedData?.episodes ?? 0,
@@ -181,7 +175,7 @@ export const SmartChatWidget: React.FC<SmartChatWidgetProps> = ({
             name: rawTitle,
             nameEn: fetchedData?.nameEn || rawTitle,
             status: status || 'watchlater',
-            category: category || 'action',
+            category: category || inferGenreCategory(fetchedData?.genres),
             rating: null,
             globalRating: fetchedData?.rating ?? null,
             episodes: fetchedData?.episodes ?? 0,
@@ -255,10 +249,11 @@ export const SmartChatWidget: React.FC<SmartChatWidgetProps> = ({
       };
 
       setMessages(prev => [...prev, botMsg]);
-    } catch (err) {
+    } catch {
       // Local fallback in case of connection drop
       const localResult = await processSmartQuery(q, {
         animeData: animeList,
+        lastDiscussedTitle: lastDiscussedTitleRef.current,
         addAnime: onAddAnime,
         addMultipleAnime: onAddMultipleAnime,
         updateAnimeProgress: onUpdateProgress,
@@ -291,6 +286,11 @@ export const SmartChatWidget: React.FC<SmartChatWidgetProps> = ({
     'وصلت الحلقة 26 في ون بيس',
   ];
 
+  const clearChat = () => {
+    setMessages([createWelcomeMessage()]);
+    lastDiscussedTitleRef.current = undefined;
+  };
+
   return (
     <div className="fixed bottom-20 left-4 z-50 dir-rtl">
       {/* Expanded Chat Box */}
@@ -311,12 +311,22 @@ export const SmartChatWidget: React.FC<SmartChatWidgetProps> = ({
               </div>
             </div>
 
-            <button
-              onClick={() => setIsOpen(false)}
-              className="text-slate-400 hover:text-slate-200 p-1 rounded-lg hover:bg-slate-800 transition-all cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={clearChat}
+                disabled={isThinking}
+                title="مسح المحادثة"
+                className="text-slate-400 hover:text-rose-300 p-1 rounded-lg hover:bg-slate-800 transition-all cursor-pointer disabled:opacity-40"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setIsOpen(false)}
+                className="text-slate-400 hover:text-slate-200 p-1 rounded-lg hover:bg-slate-800 transition-all cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {/* AI mode and optional personal API key */}
@@ -368,7 +378,7 @@ export const SmartChatWidget: React.FC<SmartChatWidgetProps> = ({
                       className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-600"
                     />
                     <div className="text-[10px] leading-relaxed text-slate-500">
-                      يُحفظ المفتاح بشكل دائم لحسابك في هذا المتصفح (localStorage) ويرسل عبر HTTPS فقط.
+                      يُحفظ المفتاح في هذا المتصفح {authUserId ? 'ضمن حسابك فقط' : 'على هذا الجهاز'} ويرسل عبر HTTPS فقط.
                     </div>
                     <button
                       onClick={() => {
@@ -376,11 +386,9 @@ export const SmartChatWidget: React.FC<SmartChatWidgetProps> = ({
                           const keyName = getGeminiKeyStorage(authUserId);
                           if (geminiApiKey.trim()) {
                             localStorage.setItem(keyName, geminiApiKey.trim());
-                            localStorage.setItem('anime-dashboard-gemini-key-v1', geminiApiKey.trim());
                           } else {
                             localStorage.removeItem(keyName);
-                            localStorage.removeItem('anime-dashboard-gemini-key-v1');
-                            sessionStorage.removeItem('anime-dashboard-gemini-key-v1');
+                            if (!authUserId) sessionStorage.removeItem('anime-dashboard-gemini-key-v1');
                           }
                           localStorage.setItem('anime-dashboard-ai-provider-v1', 'gemini');
                           setAiProvider('gemini');

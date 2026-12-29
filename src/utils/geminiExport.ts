@@ -1,7 +1,41 @@
 import { AnimeItem } from '../types';
-import { CATEGORY_COLORS, STATUSES } from '../data/constants';
+import { getCategoryMeta, STATUSES } from '../data/constants';
 import { getTotalEpisodes, getTotalWatched } from '../lib/animeList';
 import { describeSeasonInfo } from '../lib/seasons';
+
+function getExportSeasons(anime: AnimeItem) {
+  if (anime.seasonProgress?.length) {
+    return anime.seasonProgress.map((season, index) => ({
+      id: season.key || String(index),
+      title: season.title || `الموسم ${index + 1}`,
+      episodes: season.episodes,
+      watchedEps: season.watchedEpisodes,
+      airingStatus: season.status || undefined,
+      year: season.startDate ? Number(season.startDate.slice(0, 4)) || null : null,
+    }));
+  }
+  return anime.seasons || [];
+}
+
+function getExportTotalEpisodes(anime: AnimeItem): number {
+  if (anime.seasonProgress?.length) {
+    return anime.seasonProgress.reduce(
+      (sum, season) => sum + (season.includeInSeriesTotal ? season.episodes || 0 : 0),
+      0
+    );
+  }
+  return getTotalEpisodes(anime);
+}
+
+function getExportTotalWatched(anime: AnimeItem): number {
+  if (anime.seasonProgress?.length) {
+    return anime.seasonProgress.reduce(
+      (sum, season) => sum + (season.includeInSeriesTotal ? season.watchedEpisodes || 0 : 0),
+      0
+    );
+  }
+  return getTotalWatched(anime);
+}
 
 export type GeminiAnalysisGoal = 
   | 'recommendations' // تحليل الذوق وترشيح أعمال جديدة
@@ -91,8 +125,8 @@ export function generateGeminiPrompt(
   const done = filteredList.filter(a => a.status === 'done').length;
   const watching = filteredList.filter(a => a.status === 'watching').length;
   const later = filteredList.filter(a => a.status === 'watchlater').length;
-  const totalWatchedEps = filteredList.reduce((sum, a) => sum + getTotalWatched(a), 0);
-  const totalSeriesEps = filteredList.reduce((sum, a) => sum + getTotalEpisodes(a), 0);
+  const totalWatchedEps = filteredList.reduce((sum, a) => sum + getExportTotalWatched(a), 0);
+  const totalSeriesEps = filteredList.reduce((sum, a) => sum + getExportTotalEpisodes(a), 0);
 
   // تصنيف الأنميات للملخص
   const topRated = filteredList
@@ -116,7 +150,7 @@ export function generateGeminiPrompt(
   if (topRated.length > 0) {
     lines.push('#### ⭐ أبرز الأعمال ذات التقييم العالي الشخصي (ذوقي المفضل):');
     topRated.forEach(a => {
-      lines.push(`- **${a.name}** (${a.nameEn}) — تقييمي الشخصي: ${a.rating}/10 | تصنيف: [${CATEGORY_COLORS[a.category]?.label || a.category}]`);
+      lines.push(`- **${a.name}** (${a.nameEn}) — تقييمي الشخصي: ${a.rating}/10 | تصنيف: [${getCategoryMeta(a.category).label}]`);
     });
     lines.push('');
   }
@@ -124,10 +158,11 @@ export function generateGeminiPrompt(
   if (currentlyWatching.length > 0) {
     lines.push('#### ⏳ أعمال قيد المشاهدة حالياً وتفاصيل المواسم:');
     currentlyWatching.forEach(a => {
-      const watched = getTotalWatched(a);
-      const eps = getTotalEpisodes(a);
-      const seasonsText = a.seasons && a.seasons.length > 1
-        ? ` (${a.seasons.length} مواسم: ${a.seasons.map(s => `${s.title}: ${s.watchedEps}/${s.episodes}`).join('، ')})`
+      const watched = getExportTotalWatched(a);
+      const eps = getExportTotalEpisodes(a);
+      const seasons = getExportSeasons(a);
+      const seasonsText = seasons.length > 1
+        ? ` (${seasons.length} مواسم: ${seasons.map(s => `${s.title}: ${s.watchedEps}/${s.episodes}`).join('، ')})`
         : '';
       const seasonNews = a.seasonInfo ? ` [تحديث: ${describeSeasonInfo(a.seasonInfo)}]` : '';
       lines.push(`- **${a.name}**: شاهدت ${watched}/${eps} حلقة${seasonsText}${seasonNews}`);
@@ -142,14 +177,15 @@ export function generateGeminiPrompt(
 
   itemsToInclude.forEach((a, idx) => {
     const statusLabel = STATUSES[a.status]?.label || a.status;
-    const catLabel = CATEGORY_COLORS[a.category]?.label || a.category;
+    const catLabel = getCategoryMeta(a.category).label;
     const ratingStr = a.rating ? `تقييم شخصي: ${a.rating}/10` : (a.globalRating ? `عالمي: ${a.globalRating}/10` : 'بدون تقييم');
-    const watched = getTotalWatched(a);
-    const eps = getTotalEpisodes(a);
+    const watched = getExportTotalWatched(a);
+    const eps = getExportTotalEpisodes(a);
 
     let seasonDetails = '';
-    if (includeSeasons && a.seasons && a.seasons.length > 0) {
-      seasonDetails = ` | المواسم: [${a.seasons.map((s, sIdx) => `${s.title || `الموسم ${sIdx + 1}`}: ${s.watchedEps}/${s.episodes} حلقة`).join(' | ')}]`;
+    const seasons = getExportSeasons(a);
+    if (includeSeasons && seasons.length > 0) {
+      seasonDetails = ` | المواسم: [${seasons.map((s, sIdx) => `${s.title || `الموسم ${sIdx + 1}`}: ${s.watchedEps}/${s.episodes} حلقة`).join(' | ')}]`;
     }
 
     const seasonNews = a.seasonInfo ? ` | 📡 خبر الموسم: ${describeSeasonInfo(a.seasonInfo)}` : '';
@@ -196,13 +232,14 @@ export function generateGeminiMarkdownTable(
 
   filteredList.forEach((a, idx) => {
     const statusLabel = STATUSES[a.status]?.label || a.status;
-    const catLabel = CATEGORY_COLORS[a.category]?.label || a.category;
+    const catLabel = getCategoryMeta(a.category).label;
     const ratingStr = a.rating ? `${a.rating}/10` : '-';
     const globalStr = a.globalRating ? `${a.globalRating}/10` : '-';
-    const watched = getTotalWatched(a);
-    const eps = getTotalEpisodes(a);
-    const seasonsStr = a.seasons && a.seasons.length > 0
-      ? a.seasons.map(s => `${s.title}: ${s.watchedEps}/${s.episodes}`).join(' ; ')
+    const watched = getExportTotalWatched(a);
+    const eps = getExportTotalEpisodes(a);
+    const seasons = getExportSeasons(a);
+    const seasonsStr = seasons.length > 0
+      ? seasons.map(s => `${s.title}: ${s.watchedEps}/${s.episodes}`).join(' ; ')
       : '-';
 
     lines.push(`| ${idx + 1} | **${a.name}** <br>_${a.nameEn}_ | ${catLabel} | ${statusLabel} | ${ratingStr} | ${globalStr} | ${watched} / ${eps} | ${seasonsStr} |`);
@@ -237,8 +274,8 @@ export function generateGeminiJson(animeList: AnimeItem[], options: GeminiExport
       done: filteredList.filter(a => a.status === 'done').length,
       watching: filteredList.filter(a => a.status === 'watching').length,
       watchlater: filteredList.filter(a => a.status === 'watchlater').length,
-      totalWatchedEpisodes: filteredList.reduce((sum, a) => sum + getTotalWatched(a), 0),
-      totalSeriesEpisodes: filteredList.reduce((sum, a) => sum + getTotalEpisodes(a), 0),
+      totalWatchedEpisodes: filteredList.reduce((sum, a) => sum + getExportTotalWatched(a), 0),
+      totalSeriesEpisodes: filteredList.reduce((sum, a) => sum + getExportTotalEpisodes(a), 0),
     },
     items: filteredList.map(a => ({
       id: a.id,
@@ -246,12 +283,12 @@ export function generateGeminiJson(animeList: AnimeItem[], options: GeminiExport
       nameEn: a.nameEn,
       status: a.status,
       category: a.category,
-      categoryLabel: CATEGORY_COLORS[a.category]?.label || a.category,
+      categoryLabel: getCategoryMeta(a.category).label,
       personalRating: a.rating,
       globalRating: a.globalRating,
-      episodesTotal: getTotalEpisodes(a),
-      episodesWatched: getTotalWatched(a),
-      seasons: a.seasons?.map(s => ({
+      episodesTotal: getExportTotalEpisodes(a),
+      episodesWatched: getExportTotalWatched(a),
+      seasons: getExportSeasons(a).map(s => ({
         title: s.title,
         episodes: s.episodes,
         watched: s.watchedEps,

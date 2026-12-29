@@ -1,6 +1,6 @@
 import { AnimeItem, AnimeStatus, AnimeCategory } from '../types';
 import { fetchAnimeDetails } from './jikanApi';
-import { STATUSES, CATEGORY_COLORS } from '../data/constants';
+import { STATUSES, getCategoryMeta, inferGenreCategory } from '../data/constants';
 import { getAnimeMetadata } from '../data/preWatchMetadata';
 import { describeSeasonInfo, isNewsworthy, KIND_LABELS } from '../lib/seasons';
 
@@ -24,7 +24,7 @@ export interface SmartQueryHandlers {
 
 function resolveAnimeReference(raw: string, lastDiscussedTitle?: string): string {
   const cleaned = raw
-    .replace(/\b(ابحث عنه|ابحث عنها|ابحث|عنه|عنها|وه|هذا|هذه|العمل|الأنمي|الانمي|أنمي|انمي)\b/gi, ' ')
+    .replace(/(^|[^\p{L}\p{N}_])(ابحث عنه|ابحث عنها|ابحث|عنه|عنها|وه|هذا|هذه|العمل|الأنمي|الانمي|أنمي|انمي)(?=$|[^\p{L}\p{N}_])/giu, '$1 ')
     .replace(/^(و|ف|ل|ب)\s+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -34,7 +34,7 @@ function resolveAnimeReference(raw: string, lastDiscussedTitle?: string): string
   return lastDiscussedTitle?.trim() || '';
 }
 
-export function detectCategoryFromText(text: string): AnimeCategory {
+export function detectCategoryFromText(text: string, genres?: string[] | null): AnimeCategory {
   const t = text.toLowerCase();
   if (t.includes('romance') || t.includes('رومانسي') || t.includes('رومانسية') || t.includes('حب') || t.includes('حريم')) return 'romance';
   if (t.includes('heavy') || t.includes('عمالقة') || t.includes('ثقيل') || t.includes('دراما') || t.includes('فلسف')) return 'heavy';
@@ -42,7 +42,7 @@ export function detectCategoryFromText(text: string): AnimeCategory {
   if (t.includes('psychological') || t.includes('نفسي') || t.includes('غموض') || t.includes('إثارة') || t.includes('رعب')) return 'psychological';
   if (t.includes('secret') || t.includes('كتمان') || t.includes('سري')) return 'secret';
   if (t.includes('action') || t.includes('أكشن') || t.includes('اكشن') || t.includes('قتال') || t.includes('مغامرات') || t.includes('شونين')) return 'action';
-  return 'action';
+  return inferGenreCategory(genres);
 }
 
 export async function processSmartQuery(
@@ -103,7 +103,7 @@ export async function processSmartQuery(
 
     // Check if multiple items are listed using ' و ' or ' and ' or ','
     const rawTitles = cleanText
-      .split(/\s+و\s+|\s+and\s+|,|،/i)
+      .split(/\s+و\s+|,|،/i)
       .map(s => s.replace(/أنمي|انمي/gi, '').trim())
       .filter(Boolean);
 
@@ -118,8 +118,8 @@ export async function processSmartQuery(
       const preparedItems: Array<Omit<AnimeItem, 'id'>> = [];
 
       for (const title of rawTitles) {
-        const cat = detectCategoryFromText(title + ' ' + q);
         const fetchedData = await fetchAnimeDetails(title);
+        const cat = detectCategoryFromText(title + ' ' + q, fetchedData?.genres);
         const meta = getAnimeMetadata({
           id: 0,
           name: title,
@@ -159,15 +159,15 @@ export async function processSmartQuery(
         }
       }
 
-      const titlesFormatted = preparedItems.map(p => `• **${p.nameEn}** (${CATEGORY_COLORS[p.category].label})`).join('\n');
+      const titlesFormatted = preparedItems.map(p => `• **${p.nameEn}** (${getCategoryMeta(p.category).label})`).join('\n');
       return {
         text: `📦 **تمت إضافة ${preparedItems.length} أعمال أنمي بنجاح إلى المشاهدة لاحقاً والتصنيفات المناسبة:**\n${titlesFormatted}`,
         actionExecuted: true
       };
     } else if (rawTitles.length === 1) {
       const rawTitle = rawTitles[0];
-      const cat = detectCategoryFromText(rawTitle + ' ' + q);
       const fetchedData = await fetchAnimeDetails(rawTitle);
+      const cat = detectCategoryFromText(rawTitle + ' ' + q, fetchedData?.genres);
       const meta = getAnimeMetadata({
         id: 0,
         name: rawTitle,
@@ -199,7 +199,7 @@ export async function processSmartQuery(
 
       const added = await addAnime(newAnimePayload);
       return {
-        text: `✅ **تم التعرّف على الأنمي وإضافته بنجاح!**\n• الاسم: **${added.nameEn}** (${added.name})\n• التصنيف: ${CATEGORY_COLORS[added.category].label}\n• التقييم العالمي: ★ ${added.globalRating || meta.globalRating}/10\n• الحلقات: ${added.episodes} حلقة\n• الحالة: ${STATUSES[added.status].label}`,
+        text: `✅ **تم التعرّف على الأنمي وإضافته بنجاح!**\n• الاسم: **${added.nameEn}** (${added.name})\n• التصنيف: ${getCategoryMeta(added.category).label}\n• التقييم العالمي: ★ ${added.globalRating || meta.globalRating}/10\n• الحلقات: ${added.episodes} حلقة\n• الحالة: ${STATUSES[added.status].label}`,
         actionExecuted: true
       };
     }
@@ -232,14 +232,15 @@ export async function processSmartQuery(
     }
 
     const targetCategory = detectCategoryFromText(
-      `${resolvedTitle} ${fetchedData?.synopsis || existing?.synopsis || ''} ${query}`
+      `${resolvedTitle} ${fetchedData?.synopsis || existing?.synopsis || ''} ${query}`,
+      fetchedData?.genres
     );
 
     if (existing && updateCategory) {
       const updated = await updateCategory(existing.nameEn || existing.name, targetCategory);
       if (updated) {
         return {
-          text: `📌 **تم بنجاح تصنيف ونقل أنمي "${updated.name}" إلى قائمة [${CATEGORY_COLORS[updated.category].label}]!**`,
+          text: `📌 **تم بنجاح تصنيف ونقل أنمي "${updated.name}" إلى قائمة [${getCategoryMeta(updated.category).label}]!**`,
           actionExecuted: true,
         };
       }
@@ -262,7 +263,7 @@ export async function processSmartQuery(
         metadataSource: fetchedData.source ?? null,
       });
       return {
-        text: `📌 **تم التعرّف على "${added.nameEn}" وتصنيفه وإضافته إلى قائمة [${CATEGORY_COLORS[added.category].label}]!**\n• الحلقات: ${added.episodes || 'غير معروف'} | التقييم العالمي: ★ ${added.globalRating ?? 'غير متاح'}`,
+        text: `📌 **تم التعرّف على "${added.nameEn}" وتصنيفه وإضافته إلى قائمة [${getCategoryMeta(added.category).label}]!**\n• الحلقات: ${added.episodes || 'غير معروف'} | التقييم العالمي: ★ ${added.globalRating ?? 'غير متاح'}`,
         actionExecuted: true,
       };
     }
@@ -370,13 +371,17 @@ export async function processSmartQuery(
     const filtered = animeData.filter(a => a.category === targetCat);
     let totalEps = 0;
     filtered.forEach(a => totalEps += (a.watchedEps || 0));
-    const totalHours = Math.round((totalEps * 23) / 60);
+    const getWatchMinutes = (anime: AnimeItem) => {
+      const runtime = Number(anime.episodeMinutes);
+      return (Number(anime.watchedEps) || 0) * (Number.isFinite(runtime) && runtime >= 1 && runtime <= 300 ? runtime : 23);
+    };
+    const totalHours = Math.round(filtered.reduce((sum, anime) => sum + getWatchMinutes(anime), 0) / 60);
 
     const totalAllEps = animeData.reduce((acc, a) => acc + (a.watchedEps || 0), 0);
-    const totalAllHours = Math.round((totalAllEps * 23) / 60);
+    const totalAllHours = Math.round(animeData.reduce((sum, anime) => sum + getWatchMinutes(anime), 0) / 60);
 
     return {
-      text: `📊 **إحصائيات السجل:**\n• تصنيف **${CATEGORY_COLORS[targetCat].label}**: ${filtered.length} أعمال | ${totalEps} حلقة (${totalHours} ساعة)\n• الإجمالي الكلي للمشاهدة: **${totalAllEps} حلقة** (~${totalAllHours} ساعة).`
+      text: `📊 **إحصائيات السجل:**\n• تصنيف **${getCategoryMeta(targetCat).label}**: ${filtered.length} أعمال | ${totalEps} حلقة (${totalHours} ساعة)\n• الإجمالي الكلي للمشاهدة: **${totalAllEps} حلقة** (~${totalAllHours} ساعة).`
     };
   }
 

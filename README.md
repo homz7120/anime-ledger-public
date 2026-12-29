@@ -18,7 +18,11 @@ cp .env.example .env
 npm run dev   # http://localhost:3000
 ```
 
+تُضبط الأسرار عبر متغيرات البيئة فقط: `SESSION_SECRET` لتوقيع الجلسات، و`SUPABASE_URL` مع `SUPABASE_SERVICE_ROLE_KEY` للحفظ السحابي الاختياري، و`GEMINI_API_KEY` لمساعد Gemini. يمكن تحديد `GEMINI_MODEL` اختيارياً. لا ترفع ملف `.env` إلى Git.
+
 ## النشر على Render (بنقرة واحدة)
 1. أنشئ خدمة **Blueprint** في [Render](https://render.com) واربطها بهذا المستودع (`render.yaml` مضبوط تلقائياً على `PUBLIC_EDITION=true`).
-2. *(اختياري)* لتفعيل تسجيل الدخول بحساب Google، أضف `GOOGLE_CLIENT_ID` في متغيرات البيئة على Render.
-3. *(اختياري)* لتفعيل مساعد Gemini، أضف `GEMINI_API_KEY` في متغيرات البيئة على Render.
+2. أضف قيمة سرية قوية وفريدة لـ `SESSION_SECRET` في Render؛ لا تستخدم `GOOGLE_CLIENT_ID` لتوقيع الجلسات.
+3. *(اختياري)* لتفعيل تسجيل الدخول بحساب Google، أضف `GOOGLE_CLIENT_ID` في متغيرات البيئة على Render.
+4. *(اختياري)* لتفعيل مساعد Gemini، أضف `GEMINI_API_KEY`، ويمكنك تحديد `GEMINI_MODEL`.
+5. *(اختياري)* للتخزين الدائم عبر Supabase، أضف `SUPABASE_URL` و`SUPABASE_SERVICE_ROLE_KEY` في Render.

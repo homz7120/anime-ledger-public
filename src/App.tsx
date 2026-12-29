@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimeItem, AnimeCategory, AnimeStatus, JikanAnimeResult } from './types';
 import { CATEGORY_COLORS, getCategoryMeta, inferGenreCategory, STATUSES } from './data/constants';
 import { useAnimeLedger } from './hooks/useAnimeLedger';
@@ -37,9 +37,12 @@ import { PublicAuthGate } from './components/PublicAuthGate';
 import { Loader2, Sparkles } from 'lucide-react';
 
 export default function App() {
-  const googleAuth = useGoogleAuth();
+  const authToastRef = useRef<(msg: string) => void>(() => {});
+  const onAuthToast = useCallback((msg: string) => authToastRef.current(msg), []);
+  const googleAuth = useGoogleAuth(onAuthToast);
   const ledger = useAnimeLedger(googleAuth.user?.sub ?? null);
   const { animeList, toastMessage } = ledger;
+  authToastRef.current = ledger.showToast;
   const seasons = useSeasonChecker(ledger.listRef, ledger.applySeasonResult, ledger.showToast);
   const notifications = useReleaseNotifications(animeList, ledger.showToast);
 
@@ -150,9 +153,7 @@ export default function App() {
     }
 
     // فحص المواسم تلقائياً للأنميات الجديدة المضافة
-    for (const id of addedIds.slice(0, 5)) {
-      void seasons.checkOne(id);
-    }
+    if (addedIds.length > 0) void seasons.checkIds(addedIds, { silent: true });
 
     const parts: string[] = [];
     if (updates.length > 0) parts.push(`تحديث ${updates.length}`);
@@ -300,7 +301,7 @@ export default function App() {
 
   filteredAnime.forEach(anime => {
     const isPlanToWatch = anime.status === 'watchlater' || anime.status === 'upcoming' || anime.category === 'watchlater';
-    const primaryCat = anime.category && anime.category !== 'misc' ? anime.category : 'action';
+    const primaryCat = anime.category || 'misc';
 
     if (selectedCategory === 'all') {
       if (primaryCat !== 'watchlater') {

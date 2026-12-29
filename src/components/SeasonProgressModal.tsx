@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle, Check, Clock3, DownloadCloud, Film, Loader2, Plus,
   RefreshCw, Save, Trash2, Tv, X,
@@ -52,11 +52,13 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
   const [loadedFromApi, setLoadedFromApi] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
+  const requestRef = useRef<AbortController | null>(null);
 
   const metrics = useMemo(() => {
     const counted = rows.filter(row => row.includeInSeriesTotal);
     return counted.reduce((totals, row) => ({
-      expected: totals.expected + Math.max(0, row.episodes),
+      expected: totals.expected + Math.max(0, row.episodes, row.releasedEpisodes ?? 0),
       released: totals.released + Math.max(0, row.releasedEpisodes ?? 0),
       watched: totals.watched + Math.max(0, row.watchedEpisodes),
     }), { expected: 0, released: 0, watched: 0 });
@@ -70,8 +72,8 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
     ? Math.min(100, Math.round(metrics.watched / metrics.expected * 100))
     : 0;
 
-  const loadFromSource = async (force = false) => {
-    if (loading) return;
+  const loadFromSource = async (force = false, controller: AbortController) => {
+    if (controller.signal.aborted || requestRef.current !== controller) return;
     setLoading(true);
     setError(null);
     try {
@@ -80,7 +82,8 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
         title: anime.nameEn || anime.name,
         anilistId: anime.anilistId ?? null,
         malId: anime.malId ?? null,
-      });
+      }, { signal: controller.signal });
+      if (controller.signal.aborted || requestRef.current !== controller || dirtyRef.current) return;
       if (fetched.length > 0) {
         const merged = reconcileSeasonProgress(
           { ...anime, seasonProgress: force ? rows : (anime.seasonProgress?.length ? anime.seasonProgress : null) },
@@ -88,6 +91,7 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
         );
         setRows(merged);
         setLoadedFromApi(true);
+        dirtyRef.current = false;
         setDirty(false);
         setError(null);
       } else {
@@ -95,24 +99,33 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
         if (!rows.length) setRows([legacyRow(anime)]);
       }
     } catch (err) {
+      if (controller.signal.aborted || requestRef.current !== controller) return;
       setError(err instanceof Error ? err.message : 'تعذر جلب المواسم الآن. بقيت بياناتك الحالية محفوظة.');
     } finally {
-      setLoading(false);
+      if (requestRef.current === controller) setLoading(false);
     }
   };
 
   useEffect(() => {
+    dirtyRef.current = false;
+    setDirty(false);
     if (anime.seasonProgress?.length) {
       setRows(anime.seasonProgress.map(row => ({ ...row })));
       setLoadedFromApi(anime.seasonProgress.some(row => row.source === 'AniList'));
-      setDirty(false);
+    } else {
+      setRows([legacyRow(anime)]);
+      setLoadedFromApi(false);
     }
-    void loadFromSource();
+    const controller = new AbortController();
+    requestRef.current = controller;
+    void loadFromSource(false, controller);
+    return () => controller.abort();
     // تحميل المصدر مرة واحدة لكل عمل مختار فقط، لا عند كل تعديل في النموذج.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anime.id]);
 
   const editRow = (key: string, patch: Partial<AnimeSeasonProgress>, metadataEdited = false) => {
+    dirtyRef.current = true;
     setDirty(true);
     setRows(current => current.map(row => {
       if (row.key !== key) return row;
@@ -137,13 +150,21 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
       startDate: null,
       status: 'Manual',
       episodes: 0,
-      releasedEpisodes: 0,
+      releasedEpisodes: null,
       watchedEpisodes: 0,
       episodeMinutes: null,
       includeInSeriesTotal: true,
       source: 'Manual',
     }]);
+    dirtyRef.current = true;
     setDirty(true);
+  };
+
+  const refreshFromSource = () => {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
+    void loadFromSource(true, controller);
   };
 
   const completePart = (row: AnimeSeasonProgress) => {
@@ -156,10 +177,12 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
 
   const removeManualPart = (key: string) => {
     setRows(current => current.filter(row => row.key !== key));
+    dirtyRef.current = true;
     setDirty(true);
   };
 
   const save = () => {
+    dirtyRef.current = false;
     onSave(anime.id, rows);
     onClose();
   };
@@ -212,7 +235,7 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
         </div>
 
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-5">
-          <button onClick={() => void loadFromSource(true)} disabled={loading} className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-700/40 bg-cyan-950/35 px-3 py-2 text-[11px] font-medium text-cyan-200 hover:bg-cyan-900/50 disabled:opacity-50">
+          <button onClick={refreshFromSource} disabled={loading} className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-700/40 bg-cyan-950/35 px-3 py-2 text-[11px] font-medium text-cyan-200 hover:bg-cyan-900/50 disabled:opacity-50">
             {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
             تحديث المواسم من AniList
           </button>
@@ -279,7 +302,7 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
                     </label>
                     <label className="text-[10px] text-slate-400">
                       حلقات شاهدتها
-                      <input type="number" min={0} max={Math.max(row.episodes, row.watchedEpisodes)} value={row.watchedEpisodes} onChange={e => editRow(row.key, { watchedEpisodes: Number(e.target.value) }, false)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" />
+                      <input type="number" min={0} max={row.episodes > 0 ? Math.max(row.episodes, row.watchedEpisodes) : undefined} value={row.watchedEpisodes} onChange={e => editRow(row.key, { watchedEpisodes: Number(e.target.value) }, false)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" />
                     </label>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-3 text-[10px] text-slate-500">

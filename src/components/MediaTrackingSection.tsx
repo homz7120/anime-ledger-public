@@ -128,11 +128,12 @@ export const MediaTrackingSection: React.FC<Props> = ({
       const total = Math.max(0, Number(anime.episodes) || 0);
       const watched = Math.max(0, Number(anime.watchedEps) || 0);
       const released = anime.releasedEpisodes == null ? null : Math.max(0, Number(anime.releasedEpisodes) || 0);
+      const airingLagGrace = anime.seasonProgress?.some(part => part.status === 'RELEASING') ? 2 : 0;
       const issues: string[] = [];
       if (total <= 0) issues.push('لا يوجد إجمالي حلقات موثّق');
       if (total > 0 && watched > total) issues.push('المشاهد أكبر من إجمالي الحلقات');
       if (total > 0 && released != null && released > total) issues.push('عدد الحلقات الصادرة أكبر من الإجمالي');
-      if (released != null && watched > released) issues.push('المشاهد أكبر من الحلقات الصادرة حسب المصدر');
+      if (released != null && watched > released + airingLagGrace) issues.push('المشاهد أكبر من الحلقات الصادرة حسب المصدر');
       if (anime.status === 'done' && total > 0 && watched < (released ?? total)) {
         issues.push(`الحالة «مكتمل» لكن المشاهد ${watched} من ${released ?? total} حلقة صدرت`);
       }

@@ -172,8 +172,16 @@ describe('parseCategory', () => {
     ['رياضي', 'sports'],
     ['فانتازيا', 'fantasy'],
     ['طي الكتمان', 'secret'],
-    ['شيء غريب', 'action'],
+    ['شيء غريب', 'شيء غريب'],
   ])('%s ⇐ %s', (input, expected) => expect(parseCategory(input)).toBe(expected));
+
+  it('preserves unknown and Arabic dynamic category values', () => {
+    const items = sanitizeAndDeduplicate([
+      anime({ id: 1, nameEn: 'Custom Genre', category: 'رياضة' }),
+      anime({ id: 2, nameEn: 'Unclassified Genre', category: 'misc' }),
+    ]);
+    expect(items.map(item => item.category)).toEqual(['رياضة', 'misc']);
+  });
 });
 
 describe('applySeasonInfo', () => {
