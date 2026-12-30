@@ -4,11 +4,19 @@ import {
   AnimeCategory,
   AnimeMetadataSource,
   AnimeStatus,
+  CategorySystem,
   MangaAuthorInfo,
   MangaSearchResult,
   NewManga,
 } from '../types';
-import { CATEGORY_COLORS, inferGenreCategory, STATUSES } from '../data/constants';
+import { STATUSES } from '../data/constants';
+import {
+  getAssignableCategoryList,
+  getCategoryMeta,
+  inferCategoryFromGenres,
+  inferCategoryFromText,
+  mapCategoryToLegacy,
+} from '../lib/categories';
 import { searchManga } from '../services/mangaApi';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 
@@ -16,9 +24,15 @@ interface AddMangaModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAddManga: (manga: NewManga) => void;
+  categorySystem?: CategorySystem;
 }
 
-export const AddMangaModal: React.FC<AddMangaModalProps> = ({ isOpen, onClose, onAddManga }) => {
+export const AddMangaModal: React.FC<AddMangaModalProps> = ({
+  isOpen,
+  onClose,
+  onAddManga,
+  categorySystem = 'expanded' as CategorySystem,
+}) => {
   const [onlineQuery, setOnlineQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<MangaSearchResult[]>([]);
@@ -31,6 +45,8 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({ isOpen, onClose, o
   const [volumes, setVolumes] = useState<number | null>(null);
   const [readChapters, setReadChapters] = useState(0);
   const [category, setCategory] = useState<AnimeCategory>('misc');
+  const [categoryTouched, setCategoryTouched] = useState(false);
+  const [importedFromOnline, setImportedFromOnline] = useState(false);
   const [status, setStatus] = useState<AnimeStatus>('watchlater');
   const [rating, setRating] = useState('');
   const [synopsis, setSynopsis] = useState('');
@@ -55,6 +71,8 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({ isOpen, onClose, o
     setVolumes(null);
     setReadChapters(0);
     setCategory('misc');
+    setCategoryTouched(false);
+    setImportedFromOnline(false);
     setStatus('watchlater');
     setRating('');
     setSynopsis('');
@@ -97,7 +115,17 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({ isOpen, onClose, o
     setChapters(item.chapters > 0 ? item.chapters : 0);
     setVolumes(item.volumes ?? null);
     setGlobalRating(item.rating ?? null);
-    setCategory(inferGenreCategory(item.genres));
+    setCategory(
+      inferCategoryFromGenres(item.genres, {
+        title: `${item.nameAr || ''} ${item.nameEn || ''}`,
+        synopsis: item.synopsis,
+        year: item.year ?? null,
+        fallback: 'misc',
+        categorySystem,
+      })
+    );
+    setCategoryTouched(false);
+    setImportedFromOnline(true);
     setSynopsis(item.synopsis || '');
     setImageUrl(item.imageUrl || '');
     setMalId(item.malId ?? null);
@@ -126,12 +154,24 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({ isOpen, onClose, o
         ? Math.round(Math.min(10, Math.max(0, parsedRating)) * 10) / 10
         : null;
 
+    const rawFinal: AnimeCategory =
+      categoryTouched || importedFromOnline
+        ? category
+        : inferCategoryFromText(`${name} ${nameEn} ${synopsis}`, 'misc', categorySystem);
+    const mappedLegacy = categorySystem === 'legacy' ? mapCategoryToLegacy(rawFinal) : null;
+    const finalCategory: AnimeCategory =
+      categorySystem === 'legacy' && rawFinal !== 'secret'
+        ? mappedLegacy === 'watchlater' || mappedLegacy === 'secret'
+          ? 'misc'
+          : mappedLegacy || 'misc'
+        : rawFinal || 'misc';
+
     onAddManga({
       name: name.trim(),
       nameEn: nameEn.trim() || name.trim(),
       nameJp,
       status,
-      category,
+      category: finalCategory,
       rating: safeRating,
       globalRating,
       chapters: safeTotal,
@@ -268,12 +308,18 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({ isOpen, onClose, o
                 <label className="text-xs text-slate-300 block mb-1">التصنيف</label>
                 <select
                   value={category}
-                  onChange={e => setCategory(e.target.value as AnimeCategory)}
+                  onChange={e => {
+                    setCategory(e.target.value as AnimeCategory);
+                    setCategoryTouched(true);
+                  }}
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-2 text-base sm:text-xs text-slate-100 focus:outline-none"
                 >
-                  {Object.entries(CATEGORY_COLORS).map(([cKey, cMeta]) => (
-                    <option key={cKey} value={cKey}>{cMeta.icon} {cMeta.label}</option>
-                  ))}
+                  {Array.from(new Set([...getAssignableCategoryList([category], categorySystem), 'misc'])).map(cKey => {
+                    const cMeta = getCategoryMeta(cKey);
+                    return (
+                      <option key={cKey} value={cKey}>{cMeta.icon} {cMeta.label}</option>
+                    );
+                  })}
                 </select>
               </div>
               <div>

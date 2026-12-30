@@ -3,7 +3,8 @@
  * - يجمع عدة أعمال في طلب واحد (aliases) لتقليل عدد الطلبات.
  * - يحترم حد الطلبات (حالياً ~30 طلب/دقيقة) ويعيد المحاولة عند 429.
  */
-import { AnimeSeasonProgress } from '../types';
+import { AniListTag, AnimeSeasonProgress } from '../types';
+import { isBlockedAdultContent, type ContentFilterOverrides } from '../lib/contentFilter';
 import {
   AniListNode,
   SeasonInfo,
@@ -193,14 +194,18 @@ export class AniListClient {
     }
   }
 
-  async query<T = any>(query: string, signal?: AbortSignal): Promise<T> {
+  async query<T = any>(
+    query: string,
+    signal?: AbortSignal,
+    variables?: Record<string, unknown>
+  ): Promise<T> {
     for (let attempt = 0; attempt < 4; attempt++) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       await this.throttle();
       const res = await this.fetchImpl(ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ query }),
+        body: JSON.stringify(variables ? { query, variables } : { query }),
         signal,
       });
 
@@ -586,5 +591,336 @@ export async function searchCleanAnime(
   } catch {
     return [];
   }
+}
+
+const GENRE_ID_BATCH_SIZE = 50;
+const GENRE_POLITE_DELAY_MS = 250;
+const GENRE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const GENRE_CACHE_MAX_ENTRIES = 1000;
+const GENRE_CACHE_KEY = 'anime_dashboard_anilist_genres_v1';
+
+export interface GenreFetchMetadata {
+  anilistId: number | null;
+  genres: string[];
+  tags: AniListTag[];
+  isAdult: boolean;
+  isBlocked: boolean;
+  seasonYear: number | null;
+  description: string | null;
+  matchedTitle: string | null;
+}
+
+const genreMetadataCache = new Map<string, { value: GenreFetchMetadata; expiresAt: number }>();
+let genreCacheLoaded = false;
+
+function loadGenreCacheOnce(): void {
+  if (genreCacheLoaded) return;
+  genreCacheLoaded = true;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const raw = localStorage.getItem(GENRE_CACHE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return;
+    const now = Date.now();
+    for (const [k, v] of Object.entries<any>(parsed)) {
+      if (v && typeof v.expiresAt === 'number' && v.expiresAt > now && v.value && Array.isArray(v.value.genres)) {
+        genreMetadataCache.set(k, { value: v.value as GenreFetchMetadata, expiresAt: v.expiresAt });
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function saveGenreCache(): void {
+  try {
+    const now = Date.now();
+    for (const [k, v] of genreMetadataCache.entries()) {
+      if (v.expiresAt <= now) genreMetadataCache.delete(k);
+    }
+    if (genreMetadataCache.size > GENRE_CACHE_MAX_ENTRIES) {
+      const overflow = genreMetadataCache.size - GENRE_CACHE_MAX_ENTRIES;
+      let removed = 0;
+      for (const k of genreMetadataCache.keys()) {
+        genreMetadataCache.delete(k);
+        removed++;
+        if (removed >= overflow) break;
+      }
+    }
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(GENRE_CACHE_KEY, JSON.stringify(Object.fromEntries(genreMetadataCache.entries())));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearAniListGenreCache(): void {
+  genreMetadataCache.clear();
+  genreCacheLoaded = false;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(GENRE_CACHE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function genreCacheKeyForTarget(t: SeasonCheckTarget): string | null {
+  if (t.anilistId && Number(t.anilistId) > 0) return `id:${Math.trunc(Number(t.anilistId))}`;
+  if (t.malId && Number(t.malId) > 0) return `mal:${Math.trunc(Number(t.malId))}`;
+  const cleanTitle = (t.title || '').trim().toLowerCase();
+  return cleanTitle ? `title:${cleanTitle}` : null;
+}
+
+function normalizeAniListTags(raw: unknown): AniListTag[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AniListTag[] = [];
+  for (const t of raw) {
+    if (typeof t === 'string') {
+      const name = t.trim();
+      if (name) out.push({ name, rank: null, category: null });
+    } else if (t && typeof t === 'object' && typeof (t as any).name === 'string') {
+      const name = (t as any).name.trim();
+      if (!name) continue;
+      out.push({
+        name,
+        rank: typeof (t as any).rank === 'number' && Number.isFinite((t as any).rank) ? (t as any).rank : null,
+        category: typeof (t as any).category === 'string' ? (t as any).category : null,
+      });
+    }
+  }
+  return out;
+}
+
+function toGenreFetchMetadata(media: any): GenreFetchMetadata {
+  const genres = Array.isArray(media?.genres)
+    ? media.genres.filter((g: unknown): g is string => typeof g === 'string' && g.trim().length > 0)
+    : [];
+  const tags = normalizeAniListTags(media?.tags);
+  const isAdult = media?.isAdult === true;
+  const isBlocked = isBlockedAdultContent({
+    anilistId: Number.isFinite(Number(media?.id)) ? Number(media.id) : null,
+    isAdult,
+    genres,
+    tags,
+    title: media?.title?.english || media?.title?.romaji,
+  });
+  return {
+    anilistId: Number.isFinite(Number(media?.id)) ? Number(media.id) : null,
+    genres,
+    tags,
+    isAdult,
+    isBlocked,
+    seasonYear:
+      Number(media?.seasonYear) > 0
+        ? Number(media.seasonYear)
+        : Number(media?.startDate?.year) > 0
+          ? Number(media.startDate.year)
+          : null,
+    description: null,
+    matchedTitle: media?.title?.english || media?.title?.romaji || null,
+  };
+}
+
+/**
+ * جلب تصنيفات (genres) ووسوم (tags) وبيانات isAdult من AniList بدفعات كبيرة
+ * (حتى 50 معرّفاً في الطلب الواحد مع كاش محلي 24 ساعة).
+ */
+export async function fetchAniListGenresForItems(
+  targets: SeasonCheckTarget[],
+  opts: {
+    client?: AniListClient;
+    signal?: AbortSignal;
+    contentFilterOverrides?: ContentFilterOverrides | null;
+    onProgress?: (done: number, total: number) => void;
+  } = {}
+): Promise<Map<number, GenreFetchMetadata>> {
+  const out = new Map<number, GenreFetchMetadata>();
+  if (!targets.length) return out;
+
+  const activeOverrides = opts.contentFilterOverrides ?? null;
+  const withOverrideBlock = (meta: GenreFetchMetadata): GenreFetchMetadata => ({
+    ...meta,
+    isBlocked: isBlockedAdultContent(
+      {
+        anilistId: meta.anilistId,
+        isAdult: meta.isAdult,
+        genres: meta.genres,
+        tags: meta.tags,
+        title: meta.matchedTitle,
+        description: meta.description,
+      },
+      activeOverrides
+    ),
+  });
+
+  loadGenreCacheOnce();
+  const client = opts.client || new AniListClient(undefined, GENRE_POLITE_DELAY_MS);
+  const total = targets.length;
+  let done = 0;
+  let cacheDirty = false;
+  const now = Date.now();
+
+  const idTargets: SeasonCheckTarget[] = [];
+  const malTargets: SeasonCheckTarget[] = [];
+  const searchTargets: SeasonCheckTarget[] = [];
+
+  for (const t of targets) {
+    const cacheKey = genreCacheKeyForTarget(t);
+    const cached = cacheKey ? genreMetadataCache.get(cacheKey) : undefined;
+    if (cached && cached.expiresAt > now) {
+      out.set(t.key, withOverrideBlock(cached.value));
+      done++;
+      continue;
+    }
+    if (t.anilistId && Number(t.anilistId) > 0) idTargets.push(t);
+    else if (t.malId && Number(t.malId) > 0) malTargets.push(t);
+    else searchTargets.push(t);
+  }
+
+  if (done > 0) {
+    opts.onProgress?.(Math.min(done, total), total);
+  }
+
+  const LIGHT_GENRE_FIELDS =
+    'id idMal isAdult genres tags { name rank category } seasonYear startDate { year } title { romaji english }';
+
+  const uniqueIdGroups = new Map<number, SeasonCheckTarget[]>();
+  for (const t of idTargets) {
+    const aid = Math.trunc(Number(t.anilistId));
+    const list = uniqueIdGroups.get(aid) || [];
+    list.push(t);
+    uniqueIdGroups.set(aid, list);
+  }
+  const uniqueIds = Array.from(uniqueIdGroups.keys());
+  const ID_QUERY = `query ($ids: [Int]) {
+    Page(page: 1, perPage: 50) {
+      media(id_in: $ids, type: ANIME) {
+        ${LIGHT_GENRE_FIELDS}
+      }
+    }
+  }`;
+
+  for (let i = 0; i < uniqueIds.length; i += GENRE_ID_BATCH_SIZE) {
+    if (opts.signal?.aborted) break;
+    const chunkIds = uniqueIds.slice(i, i + GENRE_ID_BATCH_SIZE);
+    const batchTargets = chunkIds.flatMap(id => uniqueIdGroups.get(id) || []);
+    try {
+      const data = await client.query<Record<string, any>>(ID_QUERY, opts.signal, { ids: chunkIds });
+      const list: any[] = Array.isArray(data?.Page?.media) ? data.Page.media : [];
+      const byId = new Map<number, any>();
+      for (const media of list) {
+        if (media && Number.isFinite(Number(media.id))) {
+          byId.set(Math.trunc(Number(media.id)), media);
+        }
+      }
+      for (const id of chunkIds) {
+        const media = byId.get(id);
+        if (!media) continue;
+        const meta = toGenreFetchMetadata(media);
+        genreMetadataCache.set(`id:${id}`, { value: meta, expiresAt: Date.now() + GENRE_CACHE_TTL_MS });
+        cacheDirty = true;
+        const effective = withOverrideBlock(meta);
+        for (const t of uniqueIdGroups.get(id) || []) {
+          out.set(t.key, effective);
+        }
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') break;
+    }
+    done += batchTargets.length;
+    opts.onProgress?.(Math.min(done, total), total);
+  }
+
+  const uniqueMalGroups = new Map<number, SeasonCheckTarget[]>();
+  for (const t of malTargets) {
+    const mid = Math.trunc(Number(t.malId));
+    const list = uniqueMalGroups.get(mid) || [];
+    list.push(t);
+    uniqueMalGroups.set(mid, list);
+  }
+  const uniqueMalIds = Array.from(uniqueMalGroups.keys());
+  const MAL_QUERY = `query ($malIds: [Int]) {
+    Page(page: 1, perPage: 50) {
+      media(idMal_in: $malIds, type: ANIME) {
+        ${LIGHT_GENRE_FIELDS}
+      }
+    }
+  }`;
+
+  for (let i = 0; i < uniqueMalIds.length; i += GENRE_ID_BATCH_SIZE) {
+    if (opts.signal?.aborted) break;
+    const chunkMalIds = uniqueMalIds.slice(i, i + GENRE_ID_BATCH_SIZE);
+    const batchTargets = chunkMalIds.flatMap(id => uniqueMalGroups.get(id) || []);
+    try {
+      const data = await client.query<Record<string, any>>(MAL_QUERY, opts.signal, { malIds: chunkMalIds });
+      const list: any[] = Array.isArray(data?.Page?.media) ? data.Page.media : [];
+      const byMalId = new Map<number, any>();
+      for (const media of list) {
+        if (media && Number.isFinite(Number(media.idMal))) {
+          byMalId.set(Math.trunc(Number(media.idMal)), media);
+        }
+      }
+      for (const mid of chunkMalIds) {
+        const media = byMalId.get(mid);
+        if (!media) continue;
+        const meta = toGenreFetchMetadata(media);
+        genreMetadataCache.set(`mal:${mid}`, { value: meta, expiresAt: Date.now() + GENRE_CACHE_TTL_MS });
+        if (meta.anilistId) {
+          genreMetadataCache.set(`id:${meta.anilistId}`, { value: meta, expiresAt: Date.now() + GENRE_CACHE_TTL_MS });
+        }
+        cacheDirty = true;
+        const effective = withOverrideBlock(meta);
+        for (const t of uniqueMalGroups.get(mid) || []) {
+          out.set(t.key, effective);
+        }
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') break;
+    }
+    done += batchTargets.length;
+    opts.onProgress?.(Math.min(done, total), total);
+  }
+
+  const SEARCH_GENRE_FIELDS =
+    'id idMal isAdult genres tags { name rank category } seasonYear startDate { year } title { romaji english native } popularity synonyms';
+
+  for (let i = 0; i < searchTargets.length; i += SEARCH_BATCH_SIZE) {
+    if (opts.signal?.aborted) break;
+    const batch = searchTargets.slice(i, i + SEARCH_BATCH_SIZE);
+    const parts = batch.map(
+      (t, idx) =>
+        `g${idx}: Page(perPage:3){ media(search:${JSON.stringify(t.title)}, type:ANIME, sort:SEARCH_MATCH){ ${SEARCH_GENRE_FIELDS} } }`
+    );
+
+    try {
+      const data = await client.query<Record<string, any>>(`query { ${parts.join(' ')} }`, opts.signal);
+      batch.forEach((t, idx) => {
+        const entry = data?.[`g${idx}`];
+        if (!entry) return;
+        const media = Array.isArray(entry.media) ? pickBestMatch(t.title, entry.media) : entry;
+        if (!media) return;
+        const meta = toGenreFetchMetadata(media);
+        const key = genreCacheKeyForTarget(t);
+        if (key) {
+          genreMetadataCache.set(key, { value: meta, expiresAt: Date.now() + GENRE_CACHE_TTL_MS });
+        }
+        if (meta.anilistId) {
+          genreMetadataCache.set(`id:${meta.anilistId}`, { value: meta, expiresAt: Date.now() + GENRE_CACHE_TTL_MS });
+        }
+        cacheDirty = true;
+        out.set(t.key, withOverrideBlock(meta));
+      });
+    } catch (err: any) {
+      if (err?.name === 'AbortError') break;
+    }
+    done += batch.length;
+    opts.onProgress?.(Math.min(done, total), total);
+  }
+
+  if (cacheDirty) saveGenreCache();
+  return out;
 }
 

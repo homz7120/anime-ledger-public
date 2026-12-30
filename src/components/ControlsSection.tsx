@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { AnimeCategory, AnimeStatus } from '../types';
-import { getCategoryMeta, STATUSES } from '../data/constants';
+import { AnimeCategory, AnimeStatus, CategorySystem } from '../types';
+import { STATUSES } from '../data/constants';
+import { getCategoryMeta } from '../lib/categories';
 import {
   Search,
   Filter,
@@ -14,6 +15,7 @@ import {
   Tv,
   SlidersHorizontal,
   RotateCcw,
+  Tags,
   X,
 } from 'lucide-react';
 
@@ -23,6 +25,12 @@ interface ControlsSectionProps {
   selectedCategory: AnimeCategory | 'all';
   onSelectCategory: (cat: AnimeCategory | 'all') => void;
   availableCategories: AnimeCategory[];
+  categoryCounts?: Record<string, number>;
+  categorySystem?: CategorySystem;
+  onCategorySystemChange?: (next: CategorySystem) => void;
+  multiCategoryEnabled?: boolean;
+  onMultiCategoryChange?: (next: boolean) => void;
+  onOpenRecategorize?: () => void;
   selectedStatus: AnimeStatus | 'all';
   onSelectStatus: (st: AnimeStatus | 'all') => void;
   sortBy: 'default' | 'rating' | 'episodes' | 'name';
@@ -47,6 +55,12 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
   selectedCategory,
   onSelectCategory,
   availableCategories,
+  categoryCounts = {},
+  categorySystem = 'expanded',
+  onCategorySystemChange,
+  multiCategoryEnabled = true,
+  onMultiCategoryChange,
+  onOpenRecategorize,
   selectedStatus,
   onSelectStatus,
   sortBy,
@@ -173,6 +187,17 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
                 </span>
               )}
             </button>
+            {onOpenRecategorize && (
+              <button
+                type="button"
+                onClick={onOpenRecategorize}
+                className="touch-btn shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/35 px-3 min-h-[40px] sm:min-h-[36px] text-xs font-medium text-emerald-200 transition hover:bg-emerald-900/50 cursor-pointer"
+                title="إعادة تصنيف آمنة عبر AniList مع معاينة التغييرات قبل التطبيق"
+              >
+                <Tags className="h-3.5 w-3.5" />
+                <span>إعادة تصنيف</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onSearchOnline}
@@ -230,6 +255,97 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
           </div>
         </div>
 
+        {/* Always-visible dual-category & multi-category toggles (reachable on mobile & desktop) */}
+        {(onCategorySystemChange || onMultiCategoryChange) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-900/45 px-2.5 py-1.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              {onCategorySystemChange && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-slate-400 font-medium">نظام التصنيفات:</span>
+                  <div
+                    role="group"
+                    aria-label="نظام التصنيفات"
+                    className="inline-flex items-center rounded-lg border border-slate-800 bg-slate-950 p-0.5"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={categorySystem === 'expanded'}
+                      onClick={() => onCategorySystemChange('expanded')}
+                      className={`touch-chip px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                        categorySystem === 'expanded'
+                          ? 'bg-cyan-600 text-white shadow-sm'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      موسّع
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={categorySystem === 'legacy'}
+                      onClick={() => onCategorySystemChange('legacy')}
+                      className={`touch-chip px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                        categorySystem === 'legacy'
+                          ? 'bg-amber-600 text-white shadow-sm'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      كلاسيكي محدود
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {categorySystem === 'expanded' && onMultiCategoryChange && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-slate-400 font-medium">وضع فلترة التصنيفات:</span>
+                  <div
+                    role="group"
+                    aria-label="وضع فلترة التصنيفات"
+                    className="inline-flex items-center rounded-lg border border-slate-800 bg-slate-950 p-0.5"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={multiCategoryEnabled}
+                      onClick={() => onMultiCategoryChange(true)}
+                      className={`touch-chip px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                        multiCategoryEnabled
+                          ? 'bg-purple-600 text-white shadow-sm'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      متعدد (كرانشي رول)
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={!multiCategoryEnabled}
+                      onClick={() => onMultiCategoryChange(false)}
+                      className={`touch-chip px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
+                        !multiCategoryEnabled
+                          ? 'bg-purple-600 text-white shadow-sm'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      الأساسي فقط
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+            {typeof totalCount === 'number' && (
+              <div className="hidden sm:flex items-center gap-2 text-slate-400 tabular-nums">
+                <span>
+                  الكل: <strong className="text-slate-200">{totalCount}</strong>
+                </span>
+                {selectedCategory !== 'all' && typeof filteredCount === 'number' && (
+                  <span>
+                    • المعروض: <strong className="text-purple-300">{filteredCount}</strong>
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Collapsible on mobile / always visible on md+ Category & Status Filter Rails */}
         <div className={`${mobileFiltersOpen ? 'block' : 'hidden'} md:block space-y-2.5 pt-1`}>
           {/* Dynamic Categories Filter Tabs */}
@@ -253,6 +369,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
               {availableCategories.map(key => {
                 const meta = getCategoryMeta(key);
                 const isSelected = selectedCategory === key;
+                const count = categoryCounts[key];
                 return (
                   <button
                     type="button"
@@ -267,6 +384,11 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
                   >
                     <span>{meta.icon}</span>
                     <span>{meta.label}</span>
+                    {typeof count === 'number' && count > 0 && key !== 'watchlater' && (
+                      <span className={`text-[10px] font-mono tabular-nums ${isSelected ? 'text-white/85' : 'text-slate-500'}`}>
+                        {count}
+                      </span>
+                    )}
                   </button>
                 );
               })}

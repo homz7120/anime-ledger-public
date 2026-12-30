@@ -17,12 +17,14 @@ import {
 import {
   AnimeCategory,
   AnimeStatus,
+  CategorySystem,
   MangaAuthorInfo,
   MangaItem,
   MangaSearchResult,
   NewManga,
 } from '../types';
-import { getCategoryMeta, inferGenreCategory, STATUSES } from '../data/constants';
+import { STATUSES } from '../data/constants';
+import { getCategoryMeta, inferCategoryFromGenres } from '../lib/categories';
 import { normalizeSearchText } from '../lib/animeList';
 import { searchManga } from '../services/mangaApi';
 import { MangaCard } from './MangaCard';
@@ -44,6 +46,7 @@ interface MangaSectionProps {
   pinnedMangaIds?: number[];
   onTogglePinManga?: (id: number) => void;
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
+  categorySystem?: CategorySystem;
 }
 
 export const MangaSection: React.FC<MangaSectionProps> = ({
@@ -63,6 +66,7 @@ export const MangaSection: React.FC<MangaSectionProps> = ({
   pinnedMangaIds = [],
   onTogglePinManga,
   searchInputRef,
+  categorySystem = 'expanded' as CategorySystem,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
@@ -124,7 +128,13 @@ export const MangaSection: React.FC<MangaSectionProps> = ({
   };
 
   const addOnlineManga = (item: MangaSearchResult) => {
-    const inferredCategory: AnimeCategory = inferGenreCategory(item.genres);
+    const inferredCategory: AnimeCategory = inferCategoryFromGenres(item.genres, {
+      title: `${item.nameAr || ''} ${item.nameEn || ''}`,
+      synopsis: item.synopsis,
+      year: item.year ?? null,
+      fallback: 'misc',
+      categorySystem,
+    });
     onAddManga({
       name: (item.nameAr || item.nameEn || onlineQuery).trim(),
       nameEn: (item.nameEn || item.nameAr || onlineQuery).trim(),

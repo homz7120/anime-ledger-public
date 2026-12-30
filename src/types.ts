@@ -2,29 +2,42 @@ import type { SeasonInfo } from './lib/seasons';
 
 export type { SeasonInfo };
 
-export type AnimeCategory =
-  | 'action'
-  | 'adventure'
-  | 'comedy'
-  | 'drama'
-  | 'fantasy'
-  | 'horror'
-  | 'mecha'
-  | 'music'
-  | 'mystery'
-  | 'psychological'
-  | 'romance'
-  | 'scifi'
-  | 'slice_of_life'
-  | 'sports'
-  | 'supernatural'
-  | 'thriller'
+export type KnownAnimeCategory =
   | 'classic'
   | 'heavy'
+  | 'action'
+  | 'romance'
+  | 'psychological'
+  | 'drama'
+  | 'comedy'
+  | 'fantasy'
+  | 'scifi'
+  | 'mystery'
+  | 'thriller'
+  | 'horror'
+  | 'sports'
+  | 'slice_of_life'
+  | 'adventure'
+  | 'supernatural'
+  | 'mecha'
+  | 'music'
   | 'watchlater'
   | 'misc'
-  | 'secret'
-  | (string & {});
+  | 'secret';
+
+export type AnimeCategory = KnownAnimeCategory | (string & {});
+
+export type CategorySystem = 'legacy' | 'expanded';
+
+export type LegacyAnimeCategory =
+  | 'classic'
+  | 'heavy'
+  | 'action'
+  | 'romance'
+  | 'psychological'
+  | 'misc'
+  | 'watchlater'
+  | 'secret';
 
 export type AnimeStatus = 
   | 'done'
@@ -81,12 +94,22 @@ export interface AnimeSeason {
 
 export type NewAnime = Omit<AnimeItem, 'id'>;
 
+export interface AniListTag {
+  name: string;
+  rank?: number | null;
+  category?: string | null;
+}
+
 export interface AnimeItem {
   id: number;
   name: string;
   nameEn: string;
   status: AnimeStatus;
   category: AnimeCategory;
+  /** تصنيف كلاسيكي اختياري محفوظ للنظام المحدود دون مسح التصنيف الموسّع. */
+  legacyCategory?: LegacyAnimeCategory;
+  /** قائمة التصنيفات الفرعية المنقّاة من AniList/Jikan لعرض الوسوم وتعدد التصنيفات. */
+  genres?: string[];
   rating?: number | null;
   globalRating?: number | null;
   episodes: number;
@@ -156,6 +179,7 @@ export interface JikanAnimeResult {
   anilistId?: number | null;
   year?: number | null;
   genres?: string[];
+  tags?: AniListTag[];
   status?: string | null;
 }
 
@@ -264,6 +288,8 @@ export interface UserPreferences {
   trackingCollapsed?: boolean;
   aiProvider?: 'local' | 'gemini';
   notificationsWanted?: boolean;
+  categorySystem?: CategorySystem;
+  multiCategoryEnabled?: boolean;
 }
 
 export interface UserSyncState {
@@ -274,6 +300,8 @@ export interface UserSyncState {
   stremioIgnored: StremioIgnoredStore;
   stremioDismissedFingerprint: string | null;
   stremioManualLinks: Record<string, StremioManualLink>;
+  contentFilterAllowlist: number[];
+  contentFilterBlocklist: number[];
   lastSeasonCheckAt: string | null;
   preferences: UserPreferences;
   updatedAt: string;

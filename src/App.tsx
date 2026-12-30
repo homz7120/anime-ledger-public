@@ -1,6 +1,17 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimeItem, AnimeCategory, AnimeStatus, AppSectionTab, JikanAnimeResult } from './types';
-import { getCategoryMeta, inferGenreCategory, STATUSES } from './data/constants';
+import { AnimeItem, AnimeCategory, AnimeStatus, AppSectionTab, CategorySystem, JikanAnimeResult } from './types';
+import { STATUSES } from './data/constants';
+import {
+  getCategoryMeta,
+  getEffectiveDisplayCategory,
+  inferCategoryFromGenres,
+  isAssignableCategory,
+  LEGACY_CATEGORY_ORDER,
+  mapCategoryToLegacy,
+  matchesCategoryFilter,
+  normalizeAnimeGenres,
+  normalizeCategorySlug,
+} from './lib/categories';
 import { useAnimeLedger } from './hooks/useAnimeLedger';
 import { useMangaLedger } from './hooks/useMangaLedger';
 import { useAuthorNews } from './hooks/useAuthorNews';
@@ -41,6 +52,7 @@ import {
 import { SmartChatWidget } from './components/SmartChatWidget';
 import { OnlineSearchResults } from './components/OnlineSearchResults';
 import { BackupSyncSection } from './components/BackupSyncSection';
+import { RecategorizeModal } from './components/RecategorizeModal';
 import { PublicAuthGate } from './components/PublicAuthGate';
 import { ArrowUp, BookOpen, Film, Loader2, Newspaper, Pin, Plus, RotateCcw, Sparkles, Tv } from 'lucide-react';
 
@@ -98,6 +110,26 @@ export default function App() {
   const sortBy = userSyncState.state.preferences.sortBy ?? 'default';
   const setSortBy = (next: 'default' | 'rating' | 'episodes' | 'name') =>
     userSyncState.updatePreferences({ sortBy: next });
+  const categorySystem: CategorySystem =
+    userSyncState.state.preferences.categorySystem === 'legacy' ? 'legacy' : 'expanded';
+  const multiCategoryEnabled: boolean =
+    userSyncState.state.preferences.multiCategoryEnabled !== false;
+  const setCategorySystemMode = useCallback((next: CategorySystem) => {
+    userSyncState.updatePreferences({ categorySystem: next });
+    if (next === 'legacy') {
+      setSelectedCategory(prev => {
+        if (prev === 'all') return 'all';
+        const slug = normalizeCategorySlug(prev);
+        if ((LEGACY_CATEGORY_ORDER as readonly string[]).includes(slug)) {
+          return slug as AnimeCategory;
+        }
+        return mapCategoryToLegacy(prev);
+      });
+    }
+  }, [userSyncState]);
+  const setMultiCategoryMode = useCallback((next: boolean) => {
+    userSyncState.updatePreferences({ multiCategoryEnabled: next });
+  }, [userSyncState]);
   const pinnedAnimeSet = useMemo(
     () => new Set(userSyncState.state.pinnedAnimeIds),
     [userSyncState.state.pinnedAnimeIds]
@@ -126,6 +158,7 @@ export default function App() {
   const [selectedStatus, setSelectedStatus] = useState<AnimeStatus | 'all'>('all');
   const [isQuickWatchOpen, setIsQuickWatchOpen] = useState(false);
   const [isStremioModalOpen, setIsStremioModalOpen] = useState(false);
+  const [isRecategorizeOpen, setIsRecategorizeOpen] = useState(false);
   const [stremioDiff, setStremioDiff] = useState<StremioSyncDiff | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [onlineSearchQuery, setOnlineSearchQuery] = useState('');
@@ -152,7 +185,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const isAnyModalOpen = isQuickWatchOpen || isStremioModalOpen || isAddModalOpen || isAddMangaModalOpen;
+    const isAnyModalOpen =
+      isQuickWatchOpen || isStremioModalOpen || isAddModalOpen || isAddMangaModalOpen || isRecategorizeOpen;
     const onKeyDown = (e: KeyboardEvent) => {
       if (!authReady) return;
       const target = e.target as HTMLElement | null;
@@ -207,7 +241,16 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [authReady, activeSection, isQuickWatchOpen, isStremioModalOpen, isAddModalOpen, isAddMangaModalOpen, setActiveSection]);
+  }, [
+    authReady,
+    activeSection,
+    isQuickWatchOpen,
+    isStremioModalOpen,
+    isAddModalOpen,
+    isAddMangaModalOpen,
+    isRecategorizeOpen,
+    setActiveSection,
+  ]);
 
   // فحص تلقائي لمرة واحدة بعد اكتمال المصادقة ومزامنة السجل والحالة السحابية، ويفتح لوحة المعاينة عند وجود تعديلات جديدة غير متجاهلة
   useEffect(() => {
@@ -231,11 +274,21 @@ export default function App() {
         if (cancelled) return;
         const baseDiff = buildStremioSyncDiff(items, ledger.listRef.current);
         let finalDiff = baseDiff;
+        const latestUserState = userSyncState.stateRef.current;
 
         if (baseDiff.unmatchedWatched.length > 0) {
+          const activeCategorySystem: CategorySystem =
+            latestUserState.preferences.categorySystem === 'legacy' ? 'legacy' : 'expanded';
           const verifiedNewAnime = await resolveNewAnimeFromStremio(
             baseDiff.unmatchedWatched,
-            ledger.listRef.current
+            ledger.listRef.current,
+            {
+              categorySystem: activeCategorySystem,
+              contentFilterOverrides: {
+                allowlist: latestUserState.contentFilterAllowlist,
+                blocklist: latestUserState.contentFilterBlocklist,
+              },
+            }
           );
           if (cancelled) return;
           const verifiedIds = new Set(verifiedNewAnime.map(n => n.stremioId));
@@ -246,7 +299,6 @@ export default function App() {
           };
         }
 
-        const latestUserState = userSyncState.stateRef.current;
         finalDiff = pruneStremioDiffAgainstLedger(
           finalDiff,
           ledger.listRef.current,
@@ -325,6 +377,9 @@ export default function App() {
         malId: item.malId ?? null,
         anilistId: item.anilistId,
         metadataSource: 'AniList',
+        ...(Array.isArray(item.genres) && item.genres.length > 0
+          ? { genres: normalizeAnimeGenres(item.genres) }
+          : {}),
       });
       if (created?.id) addedIds.push(created.id);
     }
@@ -398,7 +453,15 @@ export default function App() {
       ledger.showToast('هذا العمل موجود بالفعل في سجلك؛ لم تتم إضافة نسخة مكررة.');
       return;
     }
-    const inferredCategory: AnimeCategory = inferGenreCategory(item.genres);
+    const normalizedGenres = normalizeAnimeGenres(item.genres);
+    const inferredCategory: AnimeCategory = inferCategoryFromGenres(item.genres, {
+      title: `${item.nameAr || ''} ${item.nameEn || ''}`,
+      synopsis: item.synopsis,
+      year: item.year ?? null,
+      tags: item.tags ?? null,
+      fallback: 'misc',
+      categorySystem,
+    });
     const created = await ledger.addAnime({
       name: (item.nameAr || item.nameEn || onlineSearchQuery).trim(),
       nameEn: (item.nameEn || item.nameAr || onlineSearchQuery).trim(),
@@ -416,22 +479,65 @@ export default function App() {
       malId: item.malId ?? null,
       anilistId: item.anilistId ?? null,
       metadataSource: item.source ?? null,
+      ...(normalizedGenres.length > 0 ? { genres: normalizedGenres } : {}),
     });
     if (created && created.id && (item.anilistId || item.nameEn)) {
       void seasons.checkOne(created.id);
     }
   };
 
-  // التصنيفات المتاحة ديناميكياً في النسخة العامة: «المشاهدة لاحقاً» دائماً + فقط التصنيفات التي أضاف لها المستخدم أعمالاً
-  const availableCategories = useMemo<AnimeCategory[]>(() => {
-    const present = new Set<AnimeCategory>();
+  // أعداد التصنيفات مع احترام النظام النشط (موسّع / كلاسيكي) وتعدد التصنيفات وعزل «طي الكتمان»
+  const categoryCounts = useMemo<Record<string, number>>(() => {
+    const counts: Record<string, number> = { watchlater: 0 };
+    const bump = (key: string) => {
+      if (!key) return;
+      counts[key] = (counts[key] ?? 0) + 1;
+    };
+
     for (const anime of animeList) {
-      if (anime.category && anime.category !== 'misc' && anime.category !== 'watchlater') {
-        present.add(anime.category);
+      const primarySlug = normalizeCategorySlug(anime.category || 'misc') || 'misc';
+      if (primarySlug === 'secret') {
+        bump('secret');
+        continue;
+      }
+      const isPlanToWatch =
+        anime.status === 'watchlater' || anime.status === 'upcoming' || primarySlug === 'watchlater';
+      if (isPlanToWatch) bump('watchlater');
+
+      if (categorySystem === 'legacy') {
+        const legacyCat = getEffectiveDisplayCategory(anime, 'legacy');
+        if (legacyCat !== 'watchlater') bump(legacyCat);
+        continue;
+      }
+
+      if (primarySlug !== 'watchlater') bump(primarySlug);
+      if (multiCategoryEnabled) {
+        for (const genre of normalizeAnimeGenres(anime.genres)) {
+          if (genre === primarySlug || genre === 'classic' || genre === 'heavy') continue;
+          if (!isAssignableCategory(genre)) continue;
+          bump(genre);
+        }
       }
     }
-    return ['watchlater', ...Array.from(present)];
-  }, [animeList]);
+    return counts;
+  }, [animeList, categorySystem, multiCategoryEnabled]);
+
+  // التصنيفات المتاحة ديناميكياً في النسخة العامة: «المشاهدة لاحقاً» دائماً + فقط التصنيفات غير الفارغة
+  const availableCategories = useMemo<AnimeCategory[]>(() => {
+    const result: AnimeCategory[] = ['watchlater'];
+    if (categorySystem === 'legacy') {
+      for (const cat of LEGACY_CATEGORY_ORDER) {
+        if (cat === 'watchlater') continue;
+        if ((categoryCounts[cat] ?? 0) > 0) result.push(cat);
+      }
+      return result;
+    }
+    for (const [cat, count] of Object.entries(categoryCounts) as [string, number][]) {
+      if (cat === 'watchlater' || cat === 'misc' || count <= 0) continue;
+      result.push(cat as AnimeCategory);
+    }
+    return result;
+  }, [categorySystem, categoryCounts]);
 
   useEffect(() => {
     if (selectedCategory !== 'all' && !availableCategories.includes(selectedCategory)) {
@@ -442,14 +548,17 @@ export default function App() {
   // Filter & Sorting Logic with Seamless Dual-Placement
   const filteredAnime = useMemo(() => {
     return animeList.filter(anime => {
-      const isPlanToWatch = anime.status === 'watchlater' || anime.status === 'upcoming' || anime.category === 'watchlater';
+      const primarySlug = normalizeCategorySlug(anime.category || 'misc') || 'misc';
+      const isSecret = primarySlug === 'secret';
+      const isPlanToWatch =
+        !isSecret && (anime.status === 'watchlater' || anime.status === 'upcoming' || primarySlug === 'watchlater');
 
       // 1. Category Filter Check
       if (selectedCategory !== 'all') {
         if (selectedCategory === 'watchlater') {
           if (!isPlanToWatch) return false;
-        } else {
-          if (anime.category !== selectedCategory) return false;
+        } else if (!matchesCategoryFilter(anime, selectedCategory, multiCategoryEnabled, categorySystem)) {
+          return false;
         }
       }
 
@@ -462,10 +571,14 @@ export default function App() {
         }
       }
 
-      // 3. Search query: normalized Arabic/English titles, synopsis, IDs, status and category.
+      // 3. Search query: normalized Arabic/English titles, synopsis, IDs, status, category and secondary genres.
       if (deferredSearchQuery.trim()) {
         const q = normalizeSearchText(deferredSearchQuery);
         if (!q) return true;
+        const effectiveCat = getEffectiveDisplayCategory(anime, categorySystem);
+        const genreFields = isSecret
+          ? []
+          : normalizeAnimeGenres(anime.genres).flatMap(g => [g, getCategoryMeta(g).label]);
         const fields = [
           anime.name,
           anime.nameEn,
@@ -475,14 +588,16 @@ export default function App() {
           anime.status,
           STATUSES[anime.status]?.label,
           anime.category,
-          getCategoryMeta(anime.category).label,
+          effectiveCat,
+          getCategoryMeta(effectiveCat).label,
+          ...genreFields,
         ].map(normalizeSearchText).filter(Boolean);
         const tokens = q.split(' ').filter(Boolean);
         if (!fields.some(value => value.includes(q) || (tokens.length > 1 && tokens.every(token => value.includes(token))))) return false;
       }
       return true;
     });
-  }, [animeList, selectedCategory, selectedStatus, deferredSearchQuery]);
+  }, [animeList, selectedCategory, selectedStatus, deferredSearchQuery, multiCategoryEnabled, categorySystem]);
 
   // Group dynamically by ALL anime genres present in filteredAnime (pinned items stay on top)
   const groupedCategories = useMemo(() => {
@@ -493,8 +608,14 @@ export default function App() {
     };
 
     filteredAnime.forEach(anime => {
-      const isPlanToWatch = anime.status === 'watchlater' || anime.status === 'upcoming' || anime.category === 'watchlater';
-      const primaryCat = anime.category || 'misc';
+      const primarySlug = normalizeCategorySlug(anime.category || 'misc') || 'misc';
+      const isSecret = primarySlug === 'secret';
+      const isPlanToWatch =
+        !isSecret && (anime.status === 'watchlater' || anime.status === 'upcoming' || primarySlug === 'watchlater');
+      const primaryCat =
+        categorySystem === 'legacy'
+          ? String(getEffectiveDisplayCategory(anime, 'legacy'))
+          : anime.category || 'misc';
 
       if (selectedCategory === 'all') {
         if (primaryCat !== 'watchlater') {
@@ -524,7 +645,7 @@ export default function App() {
       }
     }
     return groups;
-  }, [filteredAnime, selectedCategory, sortBy, pinnedAnimeSet]);
+  }, [filteredAnime, selectedCategory, sortBy, pinnedAnimeSet, categorySystem]);
 
   const { activeDoneCount, activeTotalCount, globalPercent } = useMemo(() => {
     const done = animeList.filter(a => a.status === 'done').length;
@@ -632,6 +753,7 @@ export default function App() {
             pinnedMangaIds={userSyncState.state.pinnedMangaIds}
             onTogglePinManga={userSyncState.togglePinManga}
             searchInputRef={mangaSearchRef}
+            categorySystem={categorySystem}
           />
         </div>
       ) : (
@@ -674,6 +796,12 @@ export default function App() {
             selectedCategory={selectedCategory}
             onSelectCategory={setSelectedCategory}
             availableCategories={availableCategories}
+            categoryCounts={categoryCounts}
+            categorySystem={categorySystem}
+            onCategorySystemChange={setCategorySystemMode}
+            multiCategoryEnabled={multiCategoryEnabled}
+            onMultiCategoryChange={setMultiCategoryMode}
+            onOpenRecategorize={() => setIsRecategorizeOpen(true)}
             selectedStatus={selectedStatus}
             onSelectStatus={setSelectedStatus}
             sortBy={sortBy}
@@ -930,6 +1058,32 @@ export default function App() {
         }
         onClearIgnored={userSyncState.resetStremioIgnored}
         onDismissFingerprint={userSyncState.setStremioDismissedFingerprint}
+        categorySystem={categorySystem}
+        contentFilterAllowlist={userSyncState.state.contentFilterAllowlist}
+        contentFilterBlocklist={userSyncState.state.contentFilterBlocklist}
+      />
+
+      {/* Recategorize Modal */}
+      <RecategorizeModal
+        isOpen={isRecategorizeOpen}
+        onClose={() => setIsRecategorizeOpen(false)}
+        animeList={animeList}
+        categorySystem={categorySystem}
+        contentFilterAllowlist={userSyncState.state.contentFilterAllowlist}
+        contentFilterBlocklist={userSyncState.state.contentFilterBlocklist}
+        onAllowAnilistId={id => {
+          userSyncState.allowContentFilterAnilistId(id);
+          void userSyncState.flushNow();
+        }}
+        onBlockAnilistId={id => {
+          userSyncState.blockContentFilterAnilistId(id);
+          void userSyncState.flushNow();
+        }}
+        onApplyCategories={async (approved, genresByAnimeId) => {
+          const count = ledger.applyCategoryUpdates(approved, genresByAnimeId, categorySystem);
+          if (count > 0) ledger.flushNow();
+          return count;
+        }}
       />
 
       {/* Add Anime Modal */}
@@ -937,6 +1091,7 @@ export default function App() {
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
         onAddAnime={ledger.addAnime}
+        categorySystem={categorySystem}
       />
 
       {/* Add Manga Modal */}
@@ -944,6 +1099,7 @@ export default function App() {
         isOpen={isAddMangaModalOpen}
         onClose={() => setIsAddMangaModalOpen(false)}
         onAddManga={mangaLedger.addManga}
+        categorySystem={categorySystem}
       />
 
       {/* Mobile Bottom Navigation Bar */}

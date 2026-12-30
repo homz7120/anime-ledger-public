@@ -31,6 +31,19 @@ function emptyIgnored(): StremioIgnoredStore {
   return { newAnilistIds: [], newStremioIds: [], updatesByAnimeId: {} };
 }
 
+function sanitizeIdArray(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<number>();
+  for (const item of raw) {
+    const n = Math.trunc(Number(item));
+    if (Number.isFinite(n) && n > 0 && n < 10_000_000) {
+      seen.add(n);
+      if (seen.size >= 2000) break;
+    }
+  }
+  return Array.from(seen);
+}
+
 function emptyUserState(): UserSyncState {
   return {
     schemaVersion: 1,
@@ -40,6 +53,8 @@ function emptyUserState(): UserSyncState {
     stremioIgnored: emptyIgnored(),
     stremioDismissedFingerprint: null,
     stremioManualLinks: {},
+    contentFilterAllowlist: [],
+    contentFilterBlocklist: [],
     lastSeasonCheckAt: null,
     preferences: {},
     updatedAt: '',
@@ -65,6 +80,8 @@ function hasAnyContent(state: UserSyncState): boolean {
     Object.keys(state.stremioIgnored.updatesByAnimeId).length > 0 ||
     Boolean(state.stremioDismissedFingerprint) ||
     Object.keys(state.stremioManualLinks).length > 0 ||
+    state.contentFilterAllowlist.length > 0 ||
+    state.contentFilterBlocklist.length > 0 ||
     Boolean(state.lastSeasonCheckAt) ||
     Object.keys(state.preferences).length > 0
   );
@@ -78,6 +95,9 @@ function clearLocalUserStateCache(): void {
 function loadLegacyInitialState(): UserSyncState {
   const saved = parseJsonSafe<Partial<UserSyncState>>(safeGet(USER_STATE_STORAGE_KEY));
   if (saved && typeof saved === 'object') {
+    const blocklist = sanitizeIdArray(saved.contentFilterBlocklist);
+    const blockSet = new Set(blocklist);
+    const allowlist = sanitizeIdArray(saved.contentFilterAllowlist).filter(id => !blockSet.has(id));
     return {
       schemaVersion: 1,
       deletedTitles: Array.isArray(saved.deletedTitles) ? saved.deletedTitles : [],
@@ -95,6 +115,8 @@ function loadLegacyInitialState(): UserSyncState {
         typeof saved.stremioDismissedFingerprint === 'string' ? saved.stremioDismissedFingerprint : null,
       stremioManualLinks:
         saved.stremioManualLinks && typeof saved.stremioManualLinks === 'object' ? saved.stremioManualLinks : {},
+      contentFilterAllowlist: allowlist,
+      contentFilterBlocklist: blocklist,
       lastSeasonCheckAt: typeof saved.lastSeasonCheckAt === 'string' ? saved.lastSeasonCheckAt : null,
       preferences: saved.preferences && typeof saved.preferences === 'object' ? saved.preferences : {},
       updatedAt: typeof saved.updatedAt === 'string' ? saved.updatedAt : '',
@@ -130,6 +152,8 @@ function loadLegacyInitialState(): UserSyncState {
         ignored?.updatesByAnimeId && typeof ignored.updatesByAnimeId === 'object' ? ignored.updatesByAnimeId : {},
     },
     stremioDismissedFingerprint: dismissedFp || null,
+    contentFilterAllowlist: [],
+    contentFilterBlocklist: [],
     lastSeasonCheckAt: lastSeasonCheckAt || null,
     preferences,
     updatedAt: '',
@@ -297,6 +321,11 @@ export function useUserSyncState(authUserId: string | null = null, authReady = t
         });
 
         if (action === 'use-server' && serverState) {
+          const serverBlock = sanitizeIdArray(serverState.contentFilterBlocklist);
+          const serverBlockSet = new Set(serverBlock);
+          const serverAllow = sanitizeIdArray(serverState.contentFilterAllowlist).filter(
+            id => !serverBlockSet.has(id)
+          );
           const normalized: UserSyncState = {
             ...emptyUserState(),
             ...serverState,
@@ -305,6 +334,8 @@ export function useUserSyncState(authUserId: string | null = null, authReady = t
               ...(serverState.stremioIgnored || {}),
             },
             stremioManualLinks: serverState.stremioManualLinks || {},
+            contentFilterAllowlist: serverAllow,
+            contentFilterBlocklist: serverBlock,
             preferences: serverState.preferences || {},
             updatedAt: serverUpdatedAt || serverState.updatedAt || new Date().toISOString(),
           };
@@ -594,47 +625,120 @@ export function useUserSyncState(authUserId: string | null = null, authReady = t
     [commit]
   );
 
+  const allowContentFilterAnilistId = useCallback(
+    (anilistId: number) => {
+      const id = Math.trunc(Number(anilistId));
+      if (!Number.isFinite(id) || id <= 0 || id >= 10_000_000) return;
+      commit(
+        prev => {
+          const nextBlock = prev.contentFilterBlocklist.filter(x => x !== id);
+          const nextAllow = prev.contentFilterAllowlist.includes(id)
+            ? prev.contentFilterAllowlist
+            : [...prev.contentFilterAllowlist, id];
+          if (
+            nextBlock.length === prev.contentFilterBlocklist.length &&
+            nextAllow === prev.contentFilterAllowlist
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            contentFilterAllowlist: nextAllow,
+            contentFilterBlocklist: nextBlock,
+          };
+        },
+        { immediate: true }
+      );
+    },
+    [commit]
+  );
+
+  const blockContentFilterAnilistId = useCallback(
+    (anilistId: number) => {
+      const id = Math.trunc(Number(anilistId));
+      if (!Number.isFinite(id) || id <= 0 || id >= 10_000_000) return;
+      commit(
+        prev => {
+          const nextAllow = prev.contentFilterAllowlist.filter(x => x !== id);
+          const nextBlock = prev.contentFilterBlocklist.includes(id)
+            ? prev.contentFilterBlocklist
+            : [...prev.contentFilterBlocklist, id];
+          if (
+            nextAllow.length === prev.contentFilterAllowlist.length &&
+            nextBlock === prev.contentFilterBlocklist
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            contentFilterAllowlist: nextAllow,
+            contentFilterBlocklist: nextBlock,
+          };
+        },
+        { immediate: true }
+      );
+    },
+    [commit]
+  );
+
   const mergeImportedState = useCallback(
     (partial: Partial<UserSyncState>) => {
       if (!partial || typeof partial !== 'object') return;
-      commit(prev => ({
-        ...prev,
-        deletedTitles: Array.from(
-          new Set([...prev.deletedTitles, ...(Array.isArray(partial.deletedTitles) ? partial.deletedTitles : [])])
-        ),
-        pinnedAnimeIds: Array.from(
-          new Set([...prev.pinnedAnimeIds, ...(Array.isArray(partial.pinnedAnimeIds) ? partial.pinnedAnimeIds : [])])
-        ),
-        pinnedMangaIds: Array.from(
-          new Set([...prev.pinnedMangaIds, ...(Array.isArray(partial.pinnedMangaIds) ? partial.pinnedMangaIds : [])])
-        ),
-        stremioIgnored: {
-          newAnilistIds: Array.from(
-            new Set([
-              ...prev.stremioIgnored.newAnilistIds,
-              ...(partial.stremioIgnored?.newAnilistIds || []),
-            ])
+      commit(prev => {
+        const mergedBlock = Array.from(
+          new Set([
+            ...prev.contentFilterBlocklist,
+            ...sanitizeIdArray(partial.contentFilterBlocklist),
+          ])
+        );
+        const blockSet = new Set(mergedBlock);
+        const mergedAllow = Array.from(
+          new Set([
+            ...prev.contentFilterAllowlist,
+            ...sanitizeIdArray(partial.contentFilterAllowlist),
+          ])
+        ).filter(id => !blockSet.has(id));
+        return {
+          ...prev,
+          deletedTitles: Array.from(
+            new Set([...prev.deletedTitles, ...(Array.isArray(partial.deletedTitles) ? partial.deletedTitles : [])])
           ),
-          newStremioIds: Array.from(
-            new Set([
-              ...prev.stremioIgnored.newStremioIds,
-              ...(partial.stremioIgnored?.newStremioIds || []),
-            ])
+          pinnedAnimeIds: Array.from(
+            new Set([...prev.pinnedAnimeIds, ...(Array.isArray(partial.pinnedAnimeIds) ? partial.pinnedAnimeIds : [])])
           ),
-          updatesByAnimeId: {
-            ...prev.stremioIgnored.updatesByAnimeId,
-            ...(partial.stremioIgnored?.updatesByAnimeId || {}),
+          pinnedMangaIds: Array.from(
+            new Set([...prev.pinnedMangaIds, ...(Array.isArray(partial.pinnedMangaIds) ? partial.pinnedMangaIds : [])])
+          ),
+          stremioIgnored: {
+            newAnilistIds: Array.from(
+              new Set([
+                ...prev.stremioIgnored.newAnilistIds,
+                ...(partial.stremioIgnored?.newAnilistIds || []),
+              ])
+            ),
+            newStremioIds: Array.from(
+              new Set([
+                ...prev.stremioIgnored.newStremioIds,
+                ...(partial.stremioIgnored?.newStremioIds || []),
+              ])
+            ),
+            updatesByAnimeId: {
+              ...prev.stremioIgnored.updatesByAnimeId,
+              ...(partial.stremioIgnored?.updatesByAnimeId || {}),
+            },
           },
-        },
-        stremioManualLinks: {
-          ...prev.stremioManualLinks,
-          ...(partial.stremioManualLinks || {}),
-        },
-        preferences: {
-          ...prev.preferences,
-          ...(partial.preferences || {}),
-        },
-      }));
+          stremioManualLinks: {
+            ...prev.stremioManualLinks,
+            ...(partial.stremioManualLinks || {}),
+          },
+          contentFilterAllowlist: mergedAllow,
+          contentFilterBlocklist: mergedBlock,
+          preferences: {
+            ...prev.preferences,
+            ...(partial.preferences || {}),
+          },
+        };
+      });
     },
     [commit]
   );
@@ -658,6 +762,8 @@ export function useUserSyncState(authUserId: string | null = null, authReady = t
     setStremioDismissedFingerprint,
     setStremioManualLink,
     removeStremioManualLink,
+    allowContentFilterAnilistId,
+    blockContentFilterAnilistId,
     setLastSeasonCheckAt,
     updatePreferences,
     mergeImportedState,

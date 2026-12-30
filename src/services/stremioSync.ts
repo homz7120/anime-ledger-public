@@ -2,9 +2,10 @@
  * عميل ومحرّك مطابقة مزامنة Stremio (يحتسب أي حلقة تم فتحها أو تشغيلها أو تعليمها بـ صح ✓).
  * قاعدة صارمة: لا يُنقص أي حلقة ولا يمس الأعمال غير المشغّلة في Stremio.
  */
-import { AnimeCategory, AnimeItem, AnimeStatus, StremioIgnoredStore } from '../types';
+import { AnimeCategory, AnimeItem, AnimeStatus, CategorySystem, StremioIgnoredStore } from '../types';
 import { applyProgress, normalizeSearchText } from '../lib/animeList';
-import { inferGenreCategory } from '../data/constants';
+import { inferCategoryFromGenres } from '../lib/categories';
+import { isBlockedAdultContent, type ContentFilterOverrides } from '../lib/contentFilter';
 
 export type { StremioIgnoredStore };
 
@@ -314,17 +315,17 @@ export function buildStremioSyncDiff(
   };
 }
 
-function inferCategoryFromGenres(genres: string[]): AnimeCategory {
-  return inferGenreCategory(genres);
-}
-
 /**
- * يستعلم من الخادم عن العناصر المعلّمة بصح وغير الموجودة في السجل، ويعيد الأنميات المؤكدة عبر AniList فقط
- * مع استبعاد المسلسلات/الأفلام غير الأنمي ومنع أي تكرار مع السجل الحالي.
+ * يستعلم من الخادم عن العناصر غير الموجودة في السجل، ويعيد الأنميات المؤكدة عبر AniList فقط
+ * مع استبعاد الأعمال الإباحية/المحظورة وتعيين التصنيف المناسب للنظام النشط ومنع التكرار.
  */
 export async function resolveNewAnimeFromStremio(
   unmatchedWatched: StremioWatchedItem[],
-  animeList: AnimeItem[]
+  animeList: AnimeItem[],
+  opts: {
+    categorySystem?: CategorySystem;
+    contentFilterOverrides?: ContentFilterOverrides | null;
+  } = {}
 ): Promise<StremioNewAnimeProposal[]> {
   if (!unmatchedWatched.length) return [];
   try {
@@ -348,6 +349,22 @@ export async function resolveNewAnimeFromStremio(
     const results: StremioNewAnimeProposal[] = [];
     for (const item of rawList) {
       if (!item || !item.anilistId) continue;
+      const genres: string[] = Array.isArray(item.genres) ? item.genres : [];
+      if (
+        isBlockedAdultContent(
+          {
+            anilistId: Number(item.anilistId),
+            genres,
+            tags: item.tags ?? null,
+            isAdult: item.isAdult === true,
+            title: item.nameEn || item.nameRomaji || item.stremioName,
+            description: item.synopsis,
+          },
+          opts.contentFilterOverrides
+        )
+      ) {
+        continue;
+      }
       if (existingAnilist.has(item.anilistId)) continue;
       if (item.malId && existingMal.has(item.malId)) continue;
       const normEn = normalizeSearchText(item.nameEn);
@@ -361,7 +378,6 @@ export async function resolveNewAnimeFromStremio(
       const watchedEpisodes = totalEpisodes > 0 ? Math.min(totalEpisodes, rawWatched) : rawWatched;
       const proposedStatus: AnimeStatus =
         totalEpisodes > 0 && watchedEpisodes >= totalEpisodes ? 'done' : 'watching';
-      const genres: string[] = Array.isArray(item.genres) ? item.genres : [];
 
       results.push({
         stremioId: item.stremioId,
@@ -379,7 +395,13 @@ export async function resolveNewAnimeFromStremio(
         synopsis: item.synopsis || 'تمت الإضافة من مزامنة Stremio (مُتحقق عبر AniList).',
         imageUrl: item.imageUrl ?? null,
         proposedStatus,
-        proposedCategory: inferCategoryFromGenres(genres),
+        proposedCategory: inferCategoryFromGenres(genres, {
+          title: `${item.nameEn || ''} ${item.nameRomaji || ''}`,
+          synopsis: item.synopsis,
+          tags: item.tags ?? null,
+          fallback: 'misc',
+          categorySystem: opts.categorySystem,
+        }),
         lastWatched: item.lastWatched ?? null,
       });
     }
