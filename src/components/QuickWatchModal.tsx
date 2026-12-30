@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Dices, Play, Plus, Sparkles, X } from 'lucide-react';
 import { AnimeItem } from '../types';
 import { getCategoryMeta, STATUSES } from '../data/constants';
+import { useModalBehavior } from '../hooks/useModalBehavior';
 
 type PickerMode = 'all' | 'watching' | 'short' | 'watchlater';
 
@@ -9,7 +10,7 @@ interface QuickWatchModalProps {
   isOpen: boolean;
   onClose: () => void;
   animeList: AnimeItem[];
-  onUpdateEpisode: (id: number, delta: number) => void;
+  onUpdateEpisode: (id: number, eps: number) => void;
 }
 
 const MODE_LABELS: Record<PickerMode, string> = {
@@ -27,6 +28,8 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
 }) => {
   const [mode, setMode] = useState<PickerMode>('all');
   const [pickIndex, setPickIndex] = useState(0);
+
+  useModalBehavior(isOpen, onClose);
 
   const candidates = useMemo(() => {
     const base = animeList.filter(a => a.category !== 'secret' && a.status !== 'done' && a.status !== 'upcoming');
@@ -50,28 +53,39 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-sm">
-      <div className="relative w-full max-w-md space-y-4 rounded-2xl border border-purple-500/30 bg-slate-900 p-5 shadow-2xl">
-        <button
-          onClick={onClose}
-          className="absolute left-4 top-4 rounded-lg p-1 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
-          aria-label="إغلاق"
-        >
-          <X className="h-5 w-5" />
-        </button>
-
-        <div className="flex items-center gap-2 text-sm font-bold text-purple-300">
-          <Sparkles className="h-4 w-4 text-amber-400" />
-          <span>ماذا أشاهد الآن؟</span>
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/85 p-0 sm:p-4 backdrop-blur-sm dir-rtl"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="ماذا أشاهد الآن؟"
+    >
+      <div
+        className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain space-y-4 rounded-t-2xl sm:rounded-2xl border border-purple-500/30 bg-slate-900 p-5 shadow-2xl safe-pb animate-sheetUp sm:animate-fadeIn"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-bold text-purple-300">
+            <Sparkles className="h-4 w-4 text-amber-400" />
+            <span>ماذا أشاهد الآن؟</span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="touch-btn inline-flex items-center justify-center rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 cursor-pointer"
+            aria-label="إغلاق"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5 sm:pb-0">
           {(Object.keys(MODE_LABELS) as PickerMode[]).map(key => (
             <button
               key={key}
               type="button"
               onClick={() => { setMode(key); setPickIndex(0); }}
-              className={`rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition ${
+              className={`touch-chip shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition cursor-pointer ${
                 mode === key
                   ? 'bg-purple-600 text-white'
                   : 'border border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200'
@@ -96,7 +110,14 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
                 )}
               </div>
               {statusMeta && (
-                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusMeta.color}`}>
+                <span
+                  className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold border"
+                  style={{
+                    color: statusMeta.color,
+                    backgroundColor: `${statusMeta.color}20`,
+                    borderColor: `${statusMeta.color}40`,
+                  }}
+                >
                   {statusMeta.label}
                 </span>
               )}
@@ -108,9 +129,9 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
                   {catMeta.icon} {catMeta.label}
                 </span>
               )}
-              <span>الحلقات: <b className="text-slate-200">{picked.watchedEps}/{picked.episodes || '؟'}</b></span>
+              <span className="tabular-nums">الحلقات: <b className="text-slate-200">{picked.watchedEps}/{picked.episodes || '؟'}</b></span>
               <span>~{mins} د/حلقة</span>
-              {picked.globalRating && <span>★ {picked.globalRating}</span>}
+              {picked.globalRating && <span className="tabular-nums">★ {picked.globalRating}</span>}
             </div>
 
             {picked.synopsis && (
@@ -122,15 +143,15 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
                 type="button"
                 onClick={shuffle}
                 disabled={candidates.length <= 1}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-40"
+                className="touch-btn inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
               >
                 <Dices className="h-3.5 w-3.5 text-purple-400" />
                 <span>اقتراح آخر ({candidates.length})</span>
               </button>
               <button
                 type="button"
-                onClick={() => onUpdateEpisode(picked.id, 1)}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
+                onClick={() => onUpdateEpisode(picked.id, (picked.watchedEps || 0) + 1)}
+                className="touch-btn inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500 cursor-pointer"
               >
                 <Play className="h-3.5 w-3.5" />
                 <Plus className="h-3 w-3" />

@@ -14,7 +14,7 @@ interface Props {
 export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, error, onAdd, onClose }) => {
   if (!query) return null;
   return (
-    <section className="mx-auto max-w-7xl px-4 pb-3 sm:px-8">
+    <section className="app-container pb-3">
       <div className="space-y-3 rounded-2xl border border-cyan-500/30 bg-slate-900/75 p-4 shadow-xl">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -47,7 +47,7 @@ export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, 
                 type="button"
                 onClick={onClose}
                 aria-label="إغلاق نتائج البحث"
-                className="rounded-lg border border-slate-700 bg-slate-950/70 p-1 text-slate-400 hover:text-white cursor-pointer"
+                className="touch-btn inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-950/70 p-1.5 text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -65,7 +65,7 @@ export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, 
             لم تظهر نتائج موثوقة. جرّب الاسم الإنجليزي أو الياباني، أو افتح البحث مباشرة في AniList.
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 min-[1720px]:grid-cols-4 gap-3 sm:gap-4">
             {results.map((item, index) => (
               <article
                 key={item.anilistId ?? item.malId ?? `${item.nameEn}-${index}`}
@@ -75,7 +75,10 @@ export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, 
                   <img
                     src={item.imageUrl}
                     alt={item.nameEn}
+                    width={64}
+                    height={96}
                     loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="h-24 w-16 shrink-0 rounded-lg object-cover border border-slate-800"
                   />
@@ -110,7 +113,7 @@ export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, 
                     <span>{item.episodes > 0 ? `${item.episodes} حلقة` : 'الحلقات غير معروفة'}</span>
                     {item.episodeMinutes ? <span>· {item.episodeMinutes} د/حلقة</span> : null}
                     {item.rating !== null ? (
-                      <span className="inline-flex items-center gap-0.5 text-amber-300 font-semibold">
+                      <span className="inline-flex items-center gap-0.5 text-amber-300 font-semibold tabular-nums">
                         <Star className="h-2.5 w-2.5 fill-amber-300" /> {item.rating.toFixed(1)}/10
                       </span>
                     ) : null}
@@ -132,7 +135,7 @@ export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, 
                   <button
                     type="button"
                     onClick={() => onAdd(item)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-cyan-600 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-cyan-500 cursor-pointer transition-colors"
+                    className="touch-btn inline-flex items-center justify-center gap-1 rounded-lg bg-cyan-600 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-cyan-500 cursor-pointer transition-colors"
                   >
                     <Plus className="h-3.5 w-3.5" /> إضافة
                   </button>

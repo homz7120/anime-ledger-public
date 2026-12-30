@@ -19,12 +19,15 @@ import {
   buildStremioDiffFingerprint,
   buildStremioSyncDiff,
   fetchStremioWatched,
+  filterIgnoredStremioDiff,
   resolveNewAnimeFromStremio,
   stremioLogin,
+  StremioIgnoredStore,
   StremioNewAnimeProposal,
   StremioSyncDiff,
   StremioSyncProposal,
 } from '../services/stremioSync';
+import { useModalBehavior } from '../hooks/useModalBehavior';
 
 export const STREMIO_AUTH_KEY_STORAGE = 'stremio_session_auth_key_v1';
 export const STREMIO_EMAIL_STORAGE = 'stremio_session_email_v1';
@@ -40,6 +43,13 @@ interface StremioSyncCanvasModalProps {
   ) => Promise<void> | void;
   initialDiff?: StremioSyncDiff | null;
   onDiffUpdated?: (diff: StremioSyncDiff | null) => void;
+  stremioIgnored?: StremioIgnoredStore;
+  onIgnoreProposals?: (
+    updates: StremioSyncProposal[],
+    newAnimes: StremioNewAnimeProposal[]
+  ) => void;
+  onClearIgnored?: () => void;
+  onDismissFingerprint?: (fp: string | null) => void;
 }
 
 export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
@@ -49,6 +59,10 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
   onApplyProposals,
   initialDiff = null,
   onDiffUpdated,
+  stremioIgnored,
+  onIgnoreProposals,
+  onClearIgnored,
+  onDismissFingerprint,
 }) => {
   const [authKey, setAuthKey] = useState<string>(() => {
     try {
@@ -81,13 +95,37 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
   const [showIgnoredNonAnime, setShowIgnoredNonAnime] = useState(false);
   const scanningRef = useRef(false);
 
+  const applyIgnoredFilter = (raw: StremioSyncDiff): StremioSyncDiff =>
+    stremioIgnored ? filterIgnoredStremioDiff(raw, stremioIgnored) : raw;
+
   useEffect(() => {
     if (initialDiff && !scanningRef.current) {
-      setDiff(initialDiff);
-      setSelectedUpdateIds(new Set(initialDiff.proposals.map(p => p.animeId)));
-      setSelectedNewIds(new Set(initialDiff.newAnimeProposals.map(n => n.anilistId)));
+      const nextDiff = stremioIgnored ? filterIgnoredStremioDiff(initialDiff, stremioIgnored) : initialDiff;
+      setDiff(nextDiff);
+      setSelectedUpdateIds(new Set(nextDiff.proposals.map(p => p.animeId)));
+      setSelectedNewIds(new Set(nextDiff.newAnimeProposals.map(n => n.anilistId)));
     }
-  }, [initialDiff]);
+  }, [initialDiff, stremioIgnored]);
+
+  const rememberDismissedDiff = (currentDiff: StremioSyncDiff | null) => {
+    if (!currentDiff) return;
+    try {
+      const fp = buildStremioDiffFingerprint(currentDiff);
+      if (fp && fp !== '|') {
+        localStorage.setItem(STREMIO_DISMISSED_FP_STORAGE, fp);
+        onDismissFingerprint?.(fp);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDismiss = () => {
+    rememberDismissedDiff(diff);
+    onClose();
+  };
+
+  useModalBehavior(isOpen, handleDismiss);
 
   if (!isOpen) return null;
 
@@ -111,18 +149,6 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
     }
   };
 
-  const rememberDismissedDiff = (currentDiff: StremioSyncDiff | null) => {
-    if (!currentDiff) return;
-    try {
-      const fp = buildStremioDiffFingerprint(currentDiff);
-      if (fp && fp !== '|') {
-        localStorage.setItem(STREMIO_DISMISSED_FP_STORAGE, fp);
-      }
-    } catch {
-      // ignore
-    }
-  };
-
   const runSync = async (activeKey: string) => {
     scanningRef.current = true;
     setLoading(true);
@@ -130,7 +156,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
     setError(null);
     try {
       const { items, syncedAt } = await fetchStremioWatched(activeKey);
-      const baseDiff = buildStremioSyncDiff(items, animeList);
+      const baseDiff = applyIgnoredFilter(buildStremioSyncDiff(items, animeList));
       setDiff(baseDiff);
       setSelectedUpdateIds(new Set(baseDiff.proposals.map(p => p.animeId)));
       setSelectedNewIds(new Set());
@@ -143,13 +169,13 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
         const verifiedNewAnime = await resolveNewAnimeFromStremio(baseDiff.unmatchedWatched, animeList);
         const verifiedStremioIds = new Set(verifiedNewAnime.map(n => n.stremioId));
         const remainingNonAnime = baseDiff.unmatchedWatched.filter(u => !verifiedStremioIds.has(u.id));
-        const enrichedDiff: StremioSyncDiff = {
+        const enrichedDiff: StremioSyncDiff = applyIgnoredFilter({
           ...baseDiff,
           newAnimeProposals: verifiedNewAnime,
           unmatchedWatched: remainingNonAnime,
-        };
+        });
         setDiff(enrichedDiff);
-        setSelectedNewIds(new Set(verifiedNewAnime.map(n => n.anilistId)));
+        setSelectedNewIds(new Set(enrichedDiff.newAnimeProposals.map(n => n.anilistId)));
         onDiffUpdated?.(enrichedDiff);
         setResolvingAnime(false);
       }
@@ -250,10 +276,31 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
     }
   };
 
-  const handleDismiss = () => {
-    rememberDismissedDiff(diff);
-    onClose();
+  const handleIgnoreSelected = () => {
+    if (!diff || !onIgnoreProposals) return;
+    const chosenUpdates = proposals.filter(p => selectedUpdateIds.has(p.animeId));
+    const chosenNew = newAnimeProposals.filter(n => selectedNewIds.has(n.anilistId));
+    if (chosenUpdates.length === 0 && chosenNew.length === 0) return;
+    onIgnoreProposals(chosenUpdates, chosenNew);
+    const remainingUpdates = proposals.filter(p => !selectedUpdateIds.has(p.animeId));
+    const remainingNew = newAnimeProposals.filter(n => !selectedNewIds.has(n.anilistId));
+    const updatedDiff: StremioSyncDiff = {
+      ...diff,
+      proposals: remainingUpdates,
+      newAnimeProposals: remainingNew,
+    };
+    setDiff(updatedDiff);
+    setSelectedUpdateIds(new Set(remainingUpdates.map(p => p.animeId)));
+    setSelectedNewIds(new Set(remainingNew.map(n => n.anilistId)));
+    onDiffUpdated?.(updatedDiff);
+    rememberDismissedDiff(updatedDiff);
   };
+
+  const ignoredCount = stremioIgnored
+    ? stremioIgnored.newAnilistIds.length +
+      stremioIgnored.newStremioIds.length +
+      Object.keys(stremioIgnored.updatesByAnimeId).length
+    : 0;
 
   const handleApply = async () => {
     if (!diff || applying) return;
@@ -289,22 +336,25 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm dir-rtl"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-sm dir-rtl"
       onClick={handleDismiss}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-indigo-500/35 bg-slate-950 shadow-2xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="مزامنة Stremio"
+        className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-indigo-500/35 bg-slate-950 shadow-2xl animate-sheetUp sm:animate-fadeIn"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 bg-gradient-to-l from-indigo-950/60 via-slate-900 to-slate-950 px-5 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-500/40 bg-indigo-950/70 text-indigo-300">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-800 bg-gradient-to-l from-indigo-950/60 via-slate-900 to-slate-950 px-4 sm:px-5 py-3.5 sm:py-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-indigo-500/40 bg-indigo-950/70 text-indigo-300">
               <Tv className="h-5 w-5" />
             </div>
-            <div>
-              <h2 className="text-sm sm:text-base font-bold text-slate-100 flex items-center gap-2">
-                لوحة المعاينة والتأكيد — Stremio Canvas
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-slate-100 flex flex-wrap items-center gap-2">
+                <span>لوحة المعاينة والتأكيد — Stremio Canvas</span>
                 {isConnected && (
                   <span className="rounded-full border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
                     متصل بالجلسة
@@ -320,14 +370,14 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
             type="button"
             onClick={handleDismiss}
             aria-label="إغلاق"
-            className="rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 hover:text-white cursor-pointer"
+            className="touch-btn inline-flex items-center justify-center rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 hover:text-white cursor-pointer shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
           {/* Safety Rule Banner */}
           <div className="flex items-start gap-2.5 rounded-xl border border-indigo-500/25 bg-indigo-950/25 p-3 text-[11px] text-indigo-200 leading-relaxed">
             <ShieldCheck className="h-4 w-4 shrink-0 text-indigo-400 mt-0.5" />
@@ -668,20 +718,40 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/80 px-5 py-3.5">
-          <button
-            type="button"
-            onClick={handleDismiss}
-            className="rounded-xl border border-slate-700 bg-slate-950 px-4 py-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
-          >
-            {totalProposalsCount > 0 ? 'تجاهل هذه التعديلات (لا تسألني عنها مجدداً)' : 'إغلاق'}
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/80 px-4 sm:px-5 py-3.5 safe-pb">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDismiss}
+              className="touch-btn rounded-xl border border-slate-700 bg-slate-950 px-3.5 sm:px-4 py-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+            >
+              {totalProposalsCount > 0 ? 'إغلاق وتأجيل' : 'إغلاق'}
+            </button>
+            {onIgnoreProposals && totalSelectedCount > 0 && (
+              <button
+                type="button"
+                onClick={handleIgnoreSelected}
+                className="touch-btn rounded-xl border border-amber-500/35 bg-amber-950/30 px-3 py-2 text-xs font-medium text-amber-200 hover:bg-amber-900/40 cursor-pointer"
+              >
+                تجاهل المحدد ({totalSelectedCount})
+              </button>
+            )}
+            {onClearIgnored && ignoredCount > 0 && (
+              <button
+                type="button"
+                onClick={onClearIgnored}
+                className="touch-btn rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer"
+              >
+                إلغاء تجاهل الكل ({ignoredCount})
+              </button>
+            )}
+          </div>
           {totalProposalsCount > 0 && (
             <button
               type="button"
               onClick={handleApply}
               disabled={totalSelectedCount === 0 || applying}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-40 cursor-pointer shadow-lg shadow-emerald-900/30"
+              className="touch-btn inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-40 cursor-pointer shadow-lg shadow-emerald-900/30"
             >
               {applying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
               <span>تطبيق التعديلات المحددة ({totalSelectedCount})</span>

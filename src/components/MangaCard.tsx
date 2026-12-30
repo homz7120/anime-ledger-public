@@ -1,0 +1,504 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Edit3,
+  ExternalLink,
+  Globe,
+  Minus,
+  Pin,
+  PlusCircle,
+  Star,
+  Trash2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { AnimeStatus, MangaAuthorInfo, MangaItem } from '../types';
+import { STATUSES } from '../data/constants';
+
+interface MangaCardProps {
+  manga: MangaItem;
+  onUpdateChapter: (id: number, chapter: number) => void;
+  onUpdateStatus: (id: number, status: AnimeStatus) => void;
+  onUpdateRating: (id: number, rating: number | null) => void;
+  onDeleteManga: (id: number) => void;
+  onFollowAuthor?: (author: MangaAuthorInfo, mangaTitle: string) => void;
+  isAuthorFollowed?: (author: MangaAuthorInfo) => boolean;
+  isPinned?: boolean;
+  onTogglePin?: (id: number) => void;
+}
+
+const MangaCardComponent: React.FC<MangaCardProps> = ({
+  manga,
+  onUpdateChapter,
+  onUpdateStatus,
+  onUpdateRating,
+  onDeleteManga,
+  onFollowAuthor,
+  isAuthorFollowed,
+  isPinned = false,
+  onTogglePin,
+}) => {
+  const [expanded, setExpanded] = useState(false);
+  const [editingRating, setEditingRating] = useState(false);
+  const [ratingDraft, setRatingDraft] = useState('');
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const statusMeta = STATUSES[manga.status] || STATUSES.watchlater;
+  const read = Math.max(0, manga.readChapters || 0);
+  const total = Math.max(0, Number(manga.chapters) || 0);
+  const progressPercent = total > 0 ? Math.min(100, Math.round((read / total) * 100)) : 0;
+
+  const [chapterDraft, setChapterDraft] = useState<string>(() => String(read));
+  useEffect(() => {
+    setChapterDraft(String(read));
+  }, [read]);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [manga.imageUrl]);
+
+  const commitChapterDraft = () => {
+    const trimmed = chapterDraft.trim();
+    if (!trimmed) {
+      setChapterDraft(String(read));
+      return;
+    }
+    const val = parseInt(trimmed, 10);
+    if (!Number.isFinite(val)) {
+      setChapterDraft(String(read));
+      return;
+    }
+    const clamped = Math.max(0, total > 0 ? Math.min(total, val) : val);
+    setChapterDraft(String(clamped));
+    if (clamped !== read) {
+      onUpdateChapter(manga.id, clamped);
+    }
+  };
+
+  const globalScore = manga.globalRating != null ? manga.globalRating : null;
+  const personalScore = manga.rating != null ? `${manga.rating}/10` : null;
+  const queryText = encodeURIComponent(manga.nameEn || manga.name);
+
+  const handleSaveRating = () => {
+    const trimmed = ratingDraft.trim();
+    if (!trimmed) {
+      onUpdateRating(manga.id, null);
+      setEditingRating(false);
+      return;
+    }
+    const val = parseFloat(trimmed);
+    if (!Number.isFinite(val)) return;
+    const normalized = Math.round(Math.min(10, Math.max(0, val)) * 10) / 10;
+    onUpdateRating(manga.id, normalized);
+    setEditingRating(false);
+  };
+
+  return (
+    <div
+      onClick={() => setExpanded(prev => !prev)}
+      className="card-cv flex flex-col justify-between bg-purple-900/5 hover:bg-purple-900/15 border border-purple-900/20 hover:border-purple-500/40 rounded-xl p-3.5 sm:p-4 transition-colors duration-200 cursor-pointer shadow-sm group relative"
+    >
+      <div className="flex items-start gap-3">
+        {manga.imageUrl && !imgFailed ? (
+          <img
+            src={manga.imageUrl}
+            alt={manga.name}
+            width={56}
+            height={80}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+            className="w-14 h-20 object-cover rounded-lg border border-slate-700/70 shadow-sm shrink-0 bg-slate-900"
+          />
+        ) : (
+          <div className="flex w-14 h-20 items-center justify-center rounded-lg border border-slate-800 bg-slate-900/80 shrink-0 text-lg" style={{ color: statusMeta.color }}>
+            {statusMeta.dot}
+          </div>
+        )}
+
+        <div className="flex-1 min-w-0">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="text-xs sm:text-sm font-semibold text-slate-100 leading-snug line-clamp-2 min-w-0">
+              {manga.name}
+            </h3>
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                setExpanded(prev => !prev);
+              }}
+              aria-label={expanded ? 'طي التفاصيل' : 'عرض التفاصيل'}
+              aria-expanded={expanded}
+              className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-slate-800/70 hover:text-slate-200 cursor-pointer"
+            >
+              {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap mt-1">
+            {globalScore != null && (
+              <span
+                className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-mono font-semibold text-amber-300 bg-amber-950/40 border border-amber-500/30 px-1.5 py-0.5 rounded shadow-xs tabular-nums"
+                title="التقييم العالمي الموثّق"
+              >
+                <Globe className="w-2.5 h-2.5 text-amber-400" />
+                <span>★ {globalScore.toFixed(1)}/10</span>
+                <span className="text-[9px] text-amber-400/70 font-sans hidden sm:inline">(عالمي)</span>
+              </span>
+            )}
+
+            {manga.metadataSource && (
+              <span className="inline-flex items-center gap-1 text-[9px] font-medium text-cyan-200 bg-cyan-950/40 border border-cyan-700/30 px-1.5 py-0.5 rounded">
+                بيانات: {manga.metadataSource}
+              </span>
+            )}
+
+            {personalScore && (
+              <span
+                className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-mono font-semibold text-emerald-300 bg-emerald-950/40 border border-emerald-500/30 px-1.5 py-0.5 rounded shadow-xs tabular-nums"
+                title="تقييمك الشخصي المسجل"
+              >
+                <Star className="w-2.5 h-2.5 fill-emerald-400 text-emerald-400" />
+                <span>{personalScore}</span>
+                <span className="text-[9px] text-emerald-400/70 font-sans hidden sm:inline">(شخصي)</span>
+              </span>
+            )}
+          </div>
+
+          <div className="text-[11px] text-slate-400 font-mono truncate mt-1 tabular-nums">
+            {manga.nameEn} • ({read.toLocaleString('ar-EG')} / {total > 0 ? total.toLocaleString('ar-EG') : 'مستمرة'} فصل)
+            {manga.volumes ? ` • ${manga.volumes} مجلد` : ''}
+          </div>
+
+          {manga.authors && manga.authors.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
+              <span>✍️</span>
+              {manga.authors.map((author, idx) => {
+                const followed = isAuthorFollowed ? isAuthorFollowed(author) : false;
+                return (
+                  <span
+                    key={`${author.nameEn}-${idx}`}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/70 px-2 py-0.5 text-slate-300"
+                  >
+                    <span>{author.nameEn}</span>
+                    {author.nameJp && (
+                      <span className="text-[9px] text-slate-500">({author.nameJp})</span>
+                    )}
+                    {onFollowAuthor && (
+                      <button
+                        type="button"
+                        onClick={e => {
+                          e.stopPropagation();
+                          onFollowAuthor(author, manga.nameEn || manga.name);
+                        }}
+                        disabled={followed}
+                        title={followed ? 'تتابع أخبار هذا الكاتب بالفعل' : 'متابعة أخبار هذا الكاتب'}
+                        className={`inline-flex items-center gap-0.5 rounded px-2 py-1 min-h-[28px] sm:min-h-[22px] text-[10px] font-semibold transition cursor-pointer ${
+                          followed
+                            ? 'bg-emerald-950/60 text-emerald-300 cursor-default'
+                            : 'bg-purple-600/30 text-purple-200 hover:bg-purple-600 hover:text-white'
+                        }`}
+                      >
+                        {followed ? <Check className="h-2.5 w-2.5" /> : <UserPlus className="h-2.5 w-2.5" />}
+                        <span>{followed ? 'متابَع' : 'تابع'}</span>
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden mt-2.5">
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{ width: `${progressPercent}%`, backgroundColor: statusMeta.color }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Dedicated Bottom Quick-Action Strip */}
+      <div className="mt-3 pt-2.5 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span
+            className="text-[10px] sm:text-xs rounded-md px-2 py-1 font-mono whitespace-nowrap"
+            style={{
+              backgroundColor: `${statusMeta.color}20`,
+              color: statusMeta.color,
+              border: `1px solid ${statusMeta.color}40`,
+            }}
+          >
+            {statusMeta.label}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onTogglePin && (
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                onTogglePin(manga.id);
+              }}
+              title={isPinned ? 'إلغاء التثبيت' : 'تثبيت في الأعلى (متزامن عبر الأجهزة)'}
+              aria-label={isPinned ? 'إلغاء التثبيت' : 'تثبيت'}
+              className={`touch-btn inline-flex items-center justify-center rounded-lg border px-2 py-1.5 transition cursor-pointer ${
+                isPinned
+                  ? 'border-amber-500/50 bg-amber-950/50 text-amber-300'
+                  : 'border-slate-800 bg-slate-950/50 text-slate-500 hover:border-amber-500/30 hover:text-amber-200'
+              }`}
+            >
+              <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-amber-400' : ''}`} />
+            </button>
+          )}
+          {read > 0 && (
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                onUpdateChapter(manga.id, Math.max(0, read - 1));
+              }}
+              title="إنقاص فصل (-1)"
+              aria-label="إنقاص فصل"
+              className="touch-btn inline-flex items-center justify-center gap-0.5 rounded-lg border border-slate-700 bg-slate-950/70 px-2.5 py-1.5 text-xs font-mono text-slate-300 hover:bg-slate-800 cursor-pointer"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {(manga.status !== 'done' || total <= 0 || read < total) && (
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                onUpdateChapter(manga.id, read + 1);
+              }}
+              title="إضافة فصل مقروء (+1)"
+              aria-label="إضافة فصل"
+              className="touch-btn inline-flex items-center justify-center gap-1 bg-purple-950/70 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all active:scale-95 cursor-pointer"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>+1</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {expanded && (
+        <div
+          onClick={e => e.stopPropagation()}
+          className="mt-3.5 pt-3.5 border-t border-purple-900/20 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 p-2.5 rounded-lg border border-slate-800">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-slate-400">تغيير الحالة:</span>
+              <select
+                value={manga.status}
+                onChange={e => onUpdateStatus(manga.id, e.target.value as AnimeStatus)}
+                className="bg-slate-900 border border-slate-800 text-slate-200 text-xs rounded-md px-2 py-1 focus:outline-none focus:border-purple-500 cursor-pointer"
+              >
+                {Object.entries(STATUSES).map(([stKey, stMeta]) => (
+                  <option key={stKey} value={stKey} className="bg-slate-900">
+                    {stMeta.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-slate-400">الفصول المقروءة:</span>
+              <input
+                type="number"
+                min={0}
+                max={total > 0 ? total : undefined}
+                value={chapterDraft}
+                onChange={e => setChapterDraft(e.target.value)}
+                onBlur={commitChapterDraft}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitChapterDraft();
+                    (e.currentTarget as HTMLInputElement).blur();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setChapterDraft(String(read));
+                    (e.currentTarget as HTMLInputElement).blur();
+                  }
+                }}
+                className="w-16 bg-slate-900 border border-slate-800 text-slate-100 text-base sm:text-xs font-mono rounded-md px-2 py-1 text-center focus:outline-none focus:border-purple-500"
+              />
+              <span className="text-xs text-slate-500 font-mono">
+                / {total > 0 ? total.toLocaleString('ar-EG') : 'مستمرة'}
+              </span>
+            </div>
+          </div>
+
+          {manga.chapterStopped && (
+            <div className="text-xs text-rose-300/90 italic bg-rose-950/20 border border-rose-900/30 p-2 rounded-lg">
+              📌 {manga.chapterStopped}
+            </div>
+          )}
+
+          {manga.synopsis && (
+            <div className="text-xs text-slate-300 leading-relaxed bg-slate-900/30 p-2.5 rounded-lg italic">
+              &quot;{manga.synopsis}&quot;
+            </div>
+          )}
+
+          <div className="rounded-lg border border-slate-800 bg-slate-950/55 p-2.5 space-y-2">
+            <div className="text-[11px] font-semibold text-slate-300">مصادر المانجا والقراءة</div>
+            <div className="flex flex-wrap gap-1.5">
+              {manga.anilistId && (
+                <a
+                  href={`https://anilist.co/manga/${manga.anilistId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md border border-cyan-500/20 bg-cyan-950/20 px-2 py-1 text-[10px] text-cyan-200 hover:bg-cyan-900/40"
+                >
+                  AniList <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+              {manga.malId && (
+                <a
+                  href={`https://myanimelist.net/manga/${manga.malId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-md border border-blue-500/20 bg-blue-950/20 px-2 py-1 text-[10px] text-blue-200 hover:bg-blue-900/40"
+                >
+                  MyAnimeList <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+              <a
+                href={`https://mangaplus.shueisha.co.jp/search_result?keyword=${queryText}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-amber-500/20 bg-amber-950/20 px-2 py-1 text-[10px] text-amber-200 hover:bg-amber-900/40"
+              >
+                MANGA Plus <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
+              <Star className="w-3.5 h-3.5 text-amber-400" />
+              <span>التقييم الشخصي:</span>
+              {editingRating ? (
+                <div className="flex items-center gap-1">
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="10"
+                    value={ratingDraft}
+                    placeholder="0 - 10"
+                    onChange={e => setRatingDraft(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSaveRating();
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setEditingRating(false);
+                      }
+                    }}
+                    autoFocus
+                    className="w-16 bg-slate-900 border border-amber-500 text-amber-400 text-base sm:text-xs font-mono rounded px-1.5 py-0.5 text-center focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveRating}
+                    className="inline-flex items-center gap-0.5 rounded bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 min-h-[34px] sm:min-h-0 text-[10px] font-bold text-white cursor-pointer"
+                  >
+                    <Check className="w-3 h-3" />
+                    <span>حفظ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingRating(false)}
+                    className="inline-flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 p-1.5 min-h-[34px] min-w-[34px] sm:min-h-0 sm:min-w-0 text-slate-300 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                  {manga.rating != null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateRating(manga.id, null);
+                        setEditingRating(false);
+                      }}
+                      className="rounded border border-rose-500/30 bg-rose-950/40 px-2.5 py-1.5 min-h-[34px] sm:min-h-0 text-[10px] text-rose-300 hover:bg-rose-900/50 cursor-pointer"
+                    >
+                      مسح
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRatingDraft(manga.rating != null ? String(manga.rating) : '');
+                      setEditingRating(true);
+                    }}
+                    className="text-amber-400 font-mono font-bold hover:underline cursor-pointer flex items-center gap-1 min-h-[34px] sm:min-h-0"
+                  >
+                    {manga.rating != null ? `★ ${manga.rating}/10` : 'إضافة تقييم شخصي'}
+                    <Edit3 className="w-3 h-3 text-slate-500" />
+                  </button>
+                  {manga.rating != null && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateRating(manga.id, null)}
+                      className="text-[10px] text-slate-500 hover:text-rose-400 cursor-pointer px-1 py-1"
+                    >
+                      (مسح)
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {isConfirmingDelete ? (
+              <div className="flex items-center gap-1.5 bg-rose-950/60 border border-rose-800/60 px-2 py-1 rounded text-xs">
+                <span className="text-rose-200 text-[11px]">تأكيد الحذف؟</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDeleteManga(manga.id);
+                    setIsConfirmingDelete(false);
+                  }}
+                  className="bg-rose-600 hover:bg-rose-500 text-white px-2.5 py-1.5 min-h-[34px] sm:min-h-0 rounded text-[10px] font-bold cursor-pointer"
+                >
+                  نعم، احذف
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsConfirmingDelete(false)}
+                  className="bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1.5 min-h-[34px] sm:min-h-0 rounded text-[10px] cursor-pointer"
+                >
+                  إلغاء
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsConfirmingDelete(true)}
+                className="text-slate-500 hover:text-rose-400 text-xs flex items-center gap-1 cursor-pointer px-2 py-1.5 min-h-[34px] sm:min-h-0 rounded hover:bg-rose-950/30"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>حذف</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const MangaCard = React.memo(MangaCardComponent);

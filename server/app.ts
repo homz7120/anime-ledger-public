@@ -4,6 +4,15 @@ import path from 'path';
 import { chatHandler } from './routes/chat';
 import { rateLimit } from './rateLimit';
 import { readLedgerStore, writeLedgerStore } from './ledgerStore';
+import { readMangaStore, searchMangaList, writeMangaStore } from './mangaStore';
+import { readUserStateStore, writeUserStateStore } from './userStateStore';
+import {
+  addFollowedAuthor,
+  fetchAuthorNewsForUser,
+  removeFollowedAuthorWithMeta,
+  searchAniListStaff,
+  syncFollowedAuthorsBulk,
+} from './authorNews';
 import { searchAnimeList } from './jikan';
 import { extractStremioWatchedItems, fetchStremioWatchedLibrary, loginStremio, resolveStremioNewAnime } from './stremio';
 import {
@@ -20,6 +29,8 @@ import { getSupabaseConfig, loginOrRegisterCloudAccount } from './cloudAccounts'
 export async function createApp() {
   const app = express();
   app.set('trust proxy', 1);
+  const mangaLedgerLimiter = rateLimit({ windowMs: 60_000, max: 120 });
+  const userStateLimiter = rateLimit({ windowMs: 60_000, max: 120 });
 
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
@@ -191,6 +202,202 @@ export async function createApp() {
         user?.sub ?? null
       );
       res.json({ ok: true, updatedAt: saved.updatedAt, count: saved.animeList.length });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/manga/search', rateLimit({ windowMs: 60_000, max: 60 }), async (req, res, next) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (!q) {
+        res.json({ results: [] });
+        return;
+      }
+      const results = await searchMangaList(q);
+      res.json({ results });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/manga-ledger', mangaLedgerLimiter, async (req, res, next) => {
+    try {
+      const user = getSessionUser(req);
+      if (isPublicEdition() && !user) {
+        res.status(401).json({ error: 'يجب تسجيل الدخول للوصول إلى سجل المانجا الخاص بك.', mangaList: null, updatedAt: null });
+        return;
+      }
+      const stored = await readMangaStore(user?.sub ?? null);
+      if (!stored) {
+        res.json({ mangaList: null, updatedAt: null });
+        return;
+      }
+      res.json(stored);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.put('/api/manga-ledger', mangaLedgerLimiter, async (req, res, next) => {
+    try {
+      const { mangaList, updatedAt } = req.body ?? {};
+      if (!Array.isArray(mangaList)) {
+        res.status(400).json({ error: 'mangaList must be an array' });
+        return;
+      }
+      const user = getSessionUser(req);
+      if (isPublicEdition() && !user) {
+        res.status(401).json({ error: 'يجب تسجيل الدخول لحفظ سجل المانجا الخاص بك.' });
+        return;
+      }
+      const saved = await writeMangaStore(
+        mangaList,
+        typeof updatedAt === 'string' && updatedAt ? updatedAt : new Date().toISOString(),
+        user?.sub ?? null
+      );
+      res.json({ ok: true, updatedAt: saved.updatedAt, count: saved.mangaList.length });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/user-state', userStateLimiter, async (req, res, next) => {
+    try {
+      const user = getSessionUser(req);
+      if (isPublicEdition() && !user) {
+        res.status(401).json({ error: 'يجب تسجيل الدخول للوصول إلى إعداداتك المتزامنة.', state: null, updatedAt: null });
+        return;
+      }
+      const stored = await readUserStateStore(user?.sub ?? null);
+      if (!stored) {
+        res.json({ state: null, updatedAt: null });
+        return;
+      }
+      res.json(stored);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.put('/api/user-state', userStateLimiter, async (req, res, next) => {
+    try {
+      const { state, updatedAt } = req.body ?? {};
+      if (!state || typeof state !== 'object' || Array.isArray(state)) {
+        res.status(400).json({ error: 'state must be an object' });
+        return;
+      }
+      const user = getSessionUser(req);
+      if (isPublicEdition() && !user) {
+        res.status(401).json({ error: 'يجب تسجيل الدخول لحفظ إعداداتك المتزامنة.' });
+        return;
+      }
+      const saved = await writeUserStateStore(
+        state,
+        typeof updatedAt === 'string' && updatedAt ? updatedAt : new Date().toISOString(),
+        user?.sub ?? null
+      );
+      res.json({ ok: true, state: saved.state, updatedAt: saved.updatedAt });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/author-news/staff-search', rateLimit({ windowMs: 60_000, max: 40 }), async (req, res, next) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (!q) {
+        res.json({ results: [] });
+        return;
+      }
+      const results = await searchAniListStaff(q);
+      res.json({ results });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/author-news', rateLimit({ windowMs: 60_000, max: 30 }), async (req, res, next) => {
+    try {
+      const user = getSessionUser(req);
+      if (isPublicEdition() && !user) {
+        res.status(401).json({ error: 'يجب تسجيل الدخول للوصول إلى أخبار الكتّاب المتابَعين.', authors: [], items: [] });
+        return;
+      }
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const payload = await fetchAuthorNewsForUser(user?.sub ?? null, { forceRefresh });
+      res.json(payload);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/author-news', rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
+    try {
+      const user = getSessionUser(req);
+      if (isPublicEdition() && !user) {
+        res.status(401).json({ error: 'يرجى تسجيل الدخول لحفظ قائمة الكتّاب.' });
+        return;
+      }
+      if (Array.isArray(req.body?.authors)) {
+        const synced = await syncFollowedAuthorsBulk(req.body.authors, user?.sub ?? null, {
+          replace: req.body?.replace === true,
+          updatedAt: typeof req.body?.updatedAt === 'string' ? req.body.updatedAt : undefined,
+        });
+        res.json({ authors: synced.authors, authorsUpdatedAt: synced.authorsUpdatedAt });
+        return;
+      }
+      const result = await addFollowedAuthor(
+        {
+          name_en: typeof req.body?.name_en === 'string' ? req.body.name_en : '',
+          name_jp: typeof req.body?.name_jp === 'string' ? req.body.name_jp : null,
+          anilist_staff_id: req.body?.anilist_staff_id ?? null,
+          linked_manga_titles: Array.isArray(req.body?.linked_manga_titles) ? req.body.linked_manga_titles : undefined,
+        },
+        user?.sub ?? null
+      );
+      res.json(result);
+    } catch (err: any) {
+      const status = typeof err?.status === 'number' ? err.status : 400;
+      res.status(status).json({ error: err?.message || 'تعذر حفظ الكاتب.' });
+    }
+  });
+
+  app.delete('/api/author-news/:id', rateLimit({ windowMs: 60_000, max: 30 }), async (req, res, next) => {
+    try {
+      const user = getSessionUser(req);
+      if (isPublicEdition() && !user) {
+        res.status(401).json({ error: 'يرجى تسجيل الدخول لتعديل قائمة الكتّاب.' });
+        return;
+      }
+      const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+      if (!id) {
+        res.status(400).json({ error: 'معرّف الكاتب مفقود.' });
+        return;
+      }
+      const { authors, authorsUpdatedAt } = await removeFollowedAuthorWithMeta(id, user?.sub ?? null);
+      res.json({ ok: true, authors, authorsUpdatedAt });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.delete('/api/author-news', rateLimit({ windowMs: 60_000, max: 30 }), async (req, res, next) => {
+    try {
+      const user = getSessionUser(req);
+      if (isPublicEdition() && !user) {
+        res.status(401).json({ error: 'يرجى تسجيل الدخول لتعديل قائمة الكتّاب.' });
+        return;
+      }
+      const id =
+        (typeof req.query.id === 'string' ? req.query.id.trim() : '') ||
+        (typeof req.body?.id === 'string' ? req.body.id.trim() : '');
+      if (!id) {
+        res.status(400).json({ error: 'معرّف الكاتب مفقود.' });
+        return;
+      }
+      const { authors, authorsUpdatedAt } = await removeFollowedAuthorWithMeta(id, user?.sub ?? null);
+      res.json({ ok: true, authors, authorsUpdatedAt });
     } catch (err) {
       next(err);
     }

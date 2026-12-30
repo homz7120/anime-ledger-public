@@ -2,9 +2,11 @@
  * عميل ومحرّك مطابقة مزامنة Stremio (قراءة الحلقات المعلم عليها بـ صح ✓ فقط).
  * قاعدة صارمة: لا يُنقص أي حلقة ولا يمس الأعمال غير المعلّم عليها في Stremio.
  */
-import { AnimeCategory, AnimeItem, AnimeStatus } from '../types';
+import { AnimeCategory, AnimeItem, AnimeStatus, StremioIgnoredStore } from '../types';
 import { applyProgress, normalizeSearchText } from '../lib/animeList';
 import { inferGenreCategory } from '../data/constants';
+
+export type { StremioIgnoredStore };
 
 export interface StremioWatchedItem {
   id: string;
@@ -30,6 +32,9 @@ export interface StremioSyncProposal {
   currentStatus: AnimeStatus;
   proposedStatus: AnimeStatus;
   lastWatched: string | null;
+  targetSeasonAnilistId?: number | null;
+  targetSeasonWatched?: number;
+  isExcludedPartUpdate?: boolean;
 }
 
 export interface StremioNewAnimeProposal {
@@ -395,4 +400,184 @@ export function buildStremioDiffFingerprint(diff: StremioSyncDiff): string {
     .sort()
     .join(',');
   return `${upd}|${add}`;
+}
+
+export const STREMIO_IGNORED_STORAGE = 'stremio_ignored_items_v1';
+
+export function loadStremioIgnored(): StremioIgnoredStore {
+  try {
+    const raw = localStorage.getItem(STREMIO_IGNORED_STORAGE);
+    if (!raw) return { newAnilistIds: [], newStremioIds: [], updatesByAnimeId: {} };
+    const parsed = JSON.parse(raw);
+    return {
+      newAnilistIds: Array.isArray(parsed?.newAnilistIds) ? parsed.newAnilistIds.map(Number).filter(Boolean) : [],
+      newStremioIds: Array.isArray(parsed?.newStremioIds) ? parsed.newStremioIds.map(String).filter(Boolean) : [],
+      updatesByAnimeId:
+        parsed?.updatesByAnimeId && typeof parsed.updatesByAnimeId === 'object'
+          ? parsed.updatesByAnimeId
+          : {},
+    };
+  } catch {
+    return { newAnilistIds: [], newStremioIds: [], updatesByAnimeId: {} };
+  }
+}
+
+export function saveStremioIgnored(store: StremioIgnoredStore): void {
+  try {
+    localStorage.setItem(STREMIO_IGNORED_STORAGE, JSON.stringify(store));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getExcludedPartIgnorePrefix(p: Pick<StremioSyncProposal, 'animeId' | 'targetSeasonAnilistId' | 'stremioId'>): string {
+  return `part:${p.animeId}:${p.targetSeasonAnilistId ?? p.stremioId}:`;
+}
+
+function getIgnoredExcludedPartWatched(newStremioIds: string[], prefix: string): number {
+  let maxVal = 0;
+  for (const entry of newStremioIds) {
+    if (!entry.startsWith(prefix)) continue;
+    const raw = entry.slice(prefix.length);
+    const n = Math.trunc(Number(raw));
+    if (Number.isFinite(n) && n > maxVal) maxVal = n;
+  }
+  return maxVal;
+}
+
+export function mergeIgnoredStremioStore(
+  current: StremioIgnoredStore,
+  updates: StremioSyncProposal[],
+  newAnimes: StremioNewAnimeProposal[]
+): StremioIgnoredStore {
+  const anilistSet = new Set(current.newAnilistIds);
+  const stremioSet = new Set(current.newStremioIds);
+  const updatesMap = { ...current.updatesByAnimeId };
+
+  for (const u of updates) {
+    if (u.isExcludedPartUpdate) {
+      const prefix = getExcludedPartIgnorePrefix(u);
+      const prevPart = getIgnoredExcludedPartWatched(Array.from(stremioSet), prefix);
+      const val = Math.max(prevPart, Math.max(1, Math.trunc(Number(u.targetSeasonWatched) || 1)));
+      for (const existing of Array.from(stremioSet)) {
+        if (existing.startsWith(prefix)) stremioSet.delete(existing);
+      }
+      stremioSet.add(`${prefix}${val}`);
+      continue;
+    }
+    const prev = Number(updatesMap[String(u.animeId)] || 0);
+    if (u.proposedWatched > prev) {
+      updatesMap[String(u.animeId)] = u.proposedWatched;
+    }
+  }
+  for (const n of newAnimes) {
+    if (n.anilistId) anilistSet.add(n.anilistId);
+    if (n.stremioId) stremioSet.add(n.stremioId);
+  }
+
+  return {
+    newAnilistIds: Array.from(anilistSet),
+    newStremioIds: Array.from(stremioSet),
+    updatesByAnimeId: updatesMap,
+  };
+}
+
+export function ignoreStremioProposals(
+  updates: StremioSyncProposal[],
+  newAnimes: StremioNewAnimeProposal[]
+): StremioIgnoredStore {
+  const next = mergeIgnoredStremioStore(loadStremioIgnored(), updates, newAnimes);
+  saveStremioIgnored(next);
+  return next;
+}
+
+export function clearStremioIgnored(): void {
+  try {
+    localStorage.removeItem(STREMIO_IGNORED_STORAGE);
+  } catch {
+    // ignore
+  }
+}
+
+/** تصفية أي اقتراح سبق أن طلب المستخدم عدم اقتراحه مرة ثانية */
+export function filterIgnoredStremioDiff(
+  diff: StremioSyncDiff,
+  ignored: StremioIgnoredStore = loadStremioIgnored()
+): StremioSyncDiff {
+  const anilistSet = new Set(ignored.newAnilistIds);
+  const stremioSet = new Set(ignored.newStremioIds);
+
+  const proposals = diff.proposals.filter(p => {
+    if (p.isExcludedPartUpdate) {
+      const prefix = getExcludedPartIgnorePrefix(p);
+      const ignoredPartUpTo = getIgnoredExcludedPartWatched(ignored.newStremioIds, prefix);
+      return (p.targetSeasonWatched ?? 1) > ignoredPartUpTo;
+    }
+    const ignoredUpTo = Number(ignored.updatesByAnimeId[String(p.animeId)] || 0);
+    return p.proposedWatched > ignoredUpTo;
+  });
+
+  const newAnimeProposals = diff.newAnimeProposals.filter(
+    n => !anilistSet.has(n.anilistId) && !stremioSet.has(n.stremioId)
+  );
+
+  return {
+    ...diff,
+    proposals,
+    newAnimeProposals,
+  };
+}
+
+/** يستبعد أي اقتراح سبق تطبيقه في السجل الحالي أو تجاهله من السحابة/المحلي */
+export function pruneStremioDiffAgainstLedger(
+  diff: StremioSyncDiff,
+  animeList: AnimeItem[],
+  ignored: StremioIgnoredStore = loadStremioIgnored()
+): StremioSyncDiff {
+  const nonSecret = animeList.filter(a => a.category !== 'secret');
+  const byId = new Map(nonSecret.map(a => [a.id, a]));
+  const existingAnilistIds = new Set<number>();
+  for (const a of nonSecret) {
+    if (a.anilistId != null && Number.isFinite(a.anilistId)) existingAnilistIds.add(a.anilistId);
+    for (const sp of a.seasonProgress || []) {
+      if (sp.anilistId != null && Number.isFinite(sp.anilistId)) existingAnilistIds.add(sp.anilistId);
+    }
+  }
+  const existingMalIds = new Set(
+    nonSecret.map(a => a.malId).filter((v): v is number => v != null && Number.isFinite(v))
+  );
+  const existingTitles = new Set<string>();
+  for (const a of nonSecret) {
+    for (const t of [a.nameEn, a.name]) {
+      const n = normalizeSearchText(t);
+      if (n) existingTitles.add(n);
+    }
+  }
+
+  const proposals = diff.proposals
+    .map(p => {
+      const matched = byId.get(p.animeId);
+      if (!matched) return null;
+      return finalizeProposalWithSimulation(matched, p);
+    })
+    .filter((p): p is StremioSyncProposal => Boolean(p));
+
+  const newAnimeProposals = diff.newAnimeProposals.filter(n => {
+    if (n.anilistId && existingAnilistIds.has(n.anilistId)) return false;
+    if (n.malId != null && existingMalIds.has(n.malId)) return false;
+    const names = [n.nameEn, n.nameRomaji, n.stremioName]
+      .map(normalizeSearchText)
+      .filter(Boolean);
+    if (names.some(name => existingTitles.has(name))) return false;
+    return true;
+  });
+
+  return filterIgnoredStremioDiff(
+    {
+      ...diff,
+      proposals,
+      newAnimeProposals,
+    },
+    ignored
+  );
 }

@@ -193,9 +193,9 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList })
   };
 
   return (
-    <section className="px-4 sm:px-8 py-6 max-w-7xl mx-auto">
+    <section className="app-container py-5 sm:py-6">
       <div className="bg-slate-900/80 border border-purple-500/20 rounded-2xl p-4 sm:p-6 backdrop-blur-sm shadow-xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-purple-900/20 pb-4 mb-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-purple-900/20 pb-4 mb-5">
           <div className="flex items-center gap-2.5">
             <BarChart3 className="w-5 h-5 text-purple-400" />
             <h2 className="text-base sm:text-lg font-semibold text-purple-300">
@@ -204,7 +204,7 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList })
           </div>
           <button
             onClick={copyGeminiPrompt}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-purple-900/30 hover:bg-purple-800/40 border border-purple-500/30 text-purple-300 rounded-lg text-xs font-medium transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
+            className="touch-btn flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-900/30 hover:bg-purple-800/40 border border-purple-500/30 text-purple-300 rounded-lg text-xs font-medium transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-purple-300" />}
             <span>{copied ? 'تم نسخ البيانات لـ Gemini!' : 'نسخ البيانات لـ Gemini'}</span>
@@ -219,7 +219,7 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList })
             <div>
               <div className="flex justify-between text-xs mb-1">
                 <span className="text-emerald-400 font-medium">مكتمل بالكامل ({doneEps} حلقة)</span>
-                <span className="font-mono text-slate-400">{donePct}%</span>
+                <span className="font-mono tabular-nums text-slate-400">{donePct}%</span>
               </div>
               <div className="h-2 bg-slate-950 rounded-full overflow-hidden">
                 <div
@@ -232,7 +232,7 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList })
             <div>
               <div className="flex justify-between text-xs mb-1">
                 <span className="text-amber-400 font-medium">قيد المتابعة ({watchingEps} حلقة)</span>
-                <span className="font-mono text-slate-400">{watchPct}%</span>
+                <span className="font-mono tabular-nums text-slate-400">{watchPct}%</span>
               </div>
               <div className="h-2 bg-slate-950 rounded-full overflow-hidden">
                 <div
@@ -245,7 +245,7 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList })
             <div>
               <div className="flex justify-between text-xs mb-1">
                 <span className="text-rose-400 font-medium">متوقف / جزئي ({pausedEps} حلقة)</span>
-                <span className="font-mono text-slate-400">{pausePct}%</span>
+                <span className="font-mono tabular-nums text-slate-400">{pausePct}%</span>
               </div>
               <div className="h-2 bg-slate-950 rounded-full overflow-hidden">
                 <div
@@ -258,7 +258,7 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList })
             <div>
               <div className="flex justify-between text-xs mb-1">
                 <span className="text-blue-400 font-medium">مواسم قادمة ({upcomingEps} حلقة)</span>
-                <span className="font-mono text-slate-400">{upPct}%</span>
+                <span className="font-mono tabular-nums text-slate-400">{upPct}%</span>
               </div>
               <div className="h-2 bg-slate-950 rounded-full overflow-hidden">
                 <div
@@ -271,7 +271,7 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList })
             <div>
               <div className="flex justify-between text-xs mb-1">
                 <span className="text-slate-400 font-medium">غير مسجل كمشاهَد ({unwatchedEps.toLocaleString('ar-EG')} حلقة)</span>
-                <span className="font-mono text-slate-400">{unwatchedPct}%</span>
+                <span className="font-mono tabular-nums text-slate-400">{unwatchedPct}%</span>
               </div>
               <div className="h-2 bg-slate-950 rounded-full overflow-hidden">
                 <div className="h-full bg-slate-600 transition-all duration-500" style={{ width: `${unwatchedPct}%` }} />
@@ -280,47 +280,47 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList })
           </div>
 
           {/* Time & Episode Counter Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            <div className="bg-slate-950/70 border border-slate-800 p-4 rounded-xl text-center flex flex-col items-center justify-center">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+            <div className="bg-slate-950/70 border border-slate-800 p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
               <Tv className="w-5 h-5 text-violet-400 mb-2" />
-              <div className="text-xs text-slate-400">الأعمال التي شاهدت منها حلقة واحدة على الأقل</div>
-              <div className="text-2xl font-bold font-mono text-violet-300 mt-1">{animeList.filter(a => (Number(a.watchedEps) || 0) > 0 || a.seasonProgress?.some(part => (Number(part.watchedEpisodes) || 0) > 0)).length.toLocaleString('ar-EG')}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">عمل ضمن سجلّك الشخصي</div>
+              <div className="text-[11px] sm:text-xs text-slate-400">الأعمال التي شاهدت منها حلقة واحدة على الأقل</div>
+              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-violet-300 mt-1">{animeList.filter(a => (Number(a.watchedEps) || 0) > 0 || a.seasonProgress?.some(part => (Number(part.watchedEpisodes) || 0) > 0)).length.toLocaleString('ar-EG')}</div>
+              <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5">عمل ضمن سجلّك الشخصي</div>
             </div>
-            <div className="bg-slate-950/70 border border-slate-800 p-4 rounded-xl text-center flex flex-col items-center justify-center">
+            <div className="bg-slate-950/70 border border-slate-800 p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
               <Tv className="w-5 h-5 text-cyan-300 mb-2" />
-              <div className="text-xs text-slate-400">إجمالي الحلقات التلفزيونية المعروفة</div>
-              <div className="text-2xl font-bold font-mono text-cyan-200 mt-1">{totalExpectedEps.toLocaleString('ar-EG')}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{unknownEpisodeTotals.toLocaleString('ar-EG')} أجزاء/أعمال بلا إجمالي معروف</div>
+              <div className="text-[11px] sm:text-xs text-slate-400">إجمالي الحلقات التلفزيونية المعروفة</div>
+              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-cyan-200 mt-1">{totalExpectedEps.toLocaleString('ar-EG')}</div>
+              <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5">{unknownEpisodeTotals.toLocaleString('ar-EG')} أجزاء/أعمال بلا إجمالي معروف</div>
             </div>
-            <div className="bg-slate-950/70 border border-slate-800 p-4 rounded-xl text-center flex flex-col items-center justify-center">
+            <div className="bg-slate-950/70 border border-slate-800 p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
               <Check className="w-5 h-5 text-emerald-300 mb-2" />
-              <div className="text-xs text-slate-400">الحلقات المؤكد صدورها في المصادر</div>
-              <div className="text-2xl font-bold font-mono text-emerald-200 mt-1">{totalConfirmedReleasedEps.toLocaleString('ar-EG')}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{unknownReleaseRows.toLocaleString('ar-EG')} أجزاء/أعمال بلا عدّ إصدار موثوق</div>
+              <div className="text-[11px] sm:text-xs text-slate-400">الحلقات المؤكد صدورها في المصادر</div>
+              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-emerald-200 mt-1">{totalConfirmedReleasedEps.toLocaleString('ar-EG')}</div>
+              <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5">{unknownReleaseRows.toLocaleString('ar-EG')} أجزاء/أعمال بلا عدّ إصدار موثوق</div>
             </div>
-            <div className="bg-slate-950/70 border border-slate-800 p-4 rounded-xl text-center flex flex-col items-center justify-center">
+            <div className="bg-slate-950/70 border border-slate-800 p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
               <Film className="w-5 h-5 text-emerald-400 mb-2" />
-              <div className="text-xs text-slate-400">إجمالي الحلقات المشاهدة فعلياً</div>
-              <div className="text-2xl font-bold font-mono text-emerald-400 mt-1">
+              <div className="text-[11px] sm:text-xs text-slate-400">إجمالي الحلقات المشاهدة فعلياً</div>
+              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-emerald-400 mt-1">
                 {totalWatchedEps.toLocaleString('ar-EG')}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">حلقة مسجلة في التاريخ</div>
+              <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5">حلقة مسجلة في التاريخ</div>
             </div>
 
-            <div className="bg-slate-950/70 border border-slate-800 p-4 rounded-xl text-center flex flex-col items-center justify-center">
+            <div className="bg-slate-950/70 border border-slate-800 p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
               <Film className="w-5 h-5 text-amber-300 mb-2" />
-              <div className="text-xs text-slate-400">أفلام / حلقات خاصة مسجلة كمشاهدة</div>
-              <div className="text-2xl font-bold font-mono text-amber-200 mt-1">{(watchedFilms + watchedSpecials).toLocaleString('ar-EG')}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">{watchedFilms.toLocaleString('ar-EG')} أفلام · {watchedSpecials.toLocaleString('ar-EG')} حلقات خاصة/OVA</div>
+              <div className="text-[11px] sm:text-xs text-slate-400">أفلام / حلقات خاصة مسجلة كمشاهدة</div>
+              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-amber-200 mt-1">{(watchedFilms + watchedSpecials).toLocaleString('ar-EG')}</div>
+              <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5">{watchedFilms.toLocaleString('ar-EG')} أفلام · {watchedSpecials.toLocaleString('ar-EG')} حلقات خاصة/OVA</div>
             </div>
-            <div className="bg-slate-950/70 border border-slate-800 p-4 rounded-xl text-center flex flex-col items-center justify-center">
+            <div className="bg-slate-950/70 border border-slate-800 p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
               <Clock className="w-5 h-5 text-sky-400 mb-2" />
-              <div className="text-xs text-slate-400">الوقت المستغرق في المشاهدة</div>
-              <div className="text-lg font-bold font-mono text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-sky-400 mt-1">
+              <div className="text-[11px] sm:text-xs text-slate-400">الوقت المستغرق في المشاهدة</div>
+              <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-sky-400 mt-1">
                 {hours.toLocaleString('ar-EG')} س و {mins} د
               </div>
-              <div className="text-[11px] text-sky-400/80 font-mono mt-0.5">
+              <div className="text-[10px] sm:text-[11px] text-sky-400/80 font-mono tabular-nums mt-0.5">
                 (~{days} يوم مشاهدة متصل)
               </div>
             </div>

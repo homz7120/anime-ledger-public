@@ -3,23 +3,26 @@ import { AnimeItem, AnimeSeasonProgress, AnimeStatus } from '../types';
 import { STATUSES } from '../data/constants';
 import { getAnimeMetadata } from '../data/preWatchMetadata';
 import { describeSeasonInfo, isNewsworthy, KIND_LABELS } from '../lib/seasons';
-import { 
-  ChevronDown, 
-  ChevronUp, 
-  Star, 
-  PlusCircle, 
-  Edit3, 
-  Trash2, 
-  Sparkles, 
-  Compass, 
-  Layers, 
-  Flame, 
-  Clock, 
-  Globe,
-  RefreshCw,
-  Loader2,
-  Radio,
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Compass,
+  Edit3,
   ExternalLink,
+  Flame,
+  Globe,
+  Layers,
+  Loader2,
+  Minus,
+  Pin,
+  PlusCircle,
+  Radio,
+  RefreshCw,
+  Star,
+  Trash2,
+  X,
 } from 'lucide-react';
 
 interface AnimeCardProps {
@@ -31,6 +34,8 @@ interface AnimeCardProps {
   onCheckSeason?: (id: number) => void;
   onSaveSeasonProgress?: (id: number, parts: AnimeSeasonProgress[]) => void;
   isCheckingSeason?: boolean;
+  isPinned?: boolean;
+  onTogglePin?: (id: number) => void;
 }
 
 const SEASON_BADGE_COLORS: Record<string, string> = {
@@ -40,7 +45,7 @@ const SEASON_BADGE_COLORS: Record<string, string> = {
   hiatus: '#f87171',
 };
 
-export const AnimeCard: React.FC<AnimeCardProps> = ({
+const AnimeCardComponent: React.FC<AnimeCardProps> = ({
   anime,
   onUpdateEpisode,
   onUpdateStatus,
@@ -49,13 +54,16 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
   onCheckSeason,
   onSaveSeasonProgress,
   isCheckingSeason = false,
+  isPinned = false,
+  onTogglePin,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [showSeasons, setShowSeasons] = useState(false);
   const [editingRating, setEditingRating] = useState(false);
+  const [ratingDraft, setRatingDraft] = useState<string>('');
   const [showPreWatchDetails, setShowPreWatchDetails] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
-  const [episodeDraft, setEpisodeDraft] = useState(String(anime.watchedEps || 0));
+  const [imgFailed, setImgFailed] = useState(false);
 
   const statusMeta = STATUSES[anime.status] || STATUSES.watchlater;
   const isSecret = anime.category === 'secret';
@@ -63,141 +71,179 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
 
   const watched = Math.max(0, anime.watchedEps || 0);
   const total = Math.max(0, Number(anime.episodes) || 0);
-  const meta = useMemo(() => getAnimeMetadata(anime), [anime]);
-
-  useEffect(() => setEpisodeDraft(String(watched)), [anime.id, watched]);
-
-  const commitEpisodeDraft = () => {
-    const parsed = Number.parseInt(episodeDraft, 10);
-    if (!Number.isFinite(parsed)) {
-      setEpisodeDraft(String(watched));
-      return;
-    }
-    const next = total > 0 ? Math.min(total, Math.max(0, parsed)) : Math.max(0, parsed);
-    setEpisodeDraft(String(next));
-    onUpdateEpisode(anime.id, next);
-  };
   const progressPercent = total > 0 ? Math.min(100, Math.round((watched / total) * 100)) : 0;
 
-  // Compute strictly separate Global & Personal / Predicted ratings
+  const [watchedDraft, setWatchedDraft] = useState<string>(() => String(watched));
+  useEffect(() => {
+    setWatchedDraft(String(watched));
+  }, [watched]);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [anime.imageUrl]);
+
+  const commitWatchedDraft = () => {
+    const trimmed = watchedDraft.trim();
+    if (!trimmed) {
+      setWatchedDraft(String(watched));
+      return;
+    }
+    const val = parseInt(trimmed, 10);
+    if (!Number.isFinite(val)) {
+      setWatchedDraft(String(watched));
+      return;
+    }
+    const clamped = Math.max(0, total > 0 ? Math.min(total, val) : val);
+    setWatchedDraft(String(clamped));
+    if (clamped !== watched) {
+      onUpdateEpisode(anime.id, clamped);
+    }
+  };
+
+  // Compute strictly separate Global & Personal ratings
+  const meta = useMemo(() => getAnimeMetadata(anime), [anime]);
   const globalScore = anime.globalRating ?? meta.globalRating;
   const personalScore = (anime.rating !== null && anime.rating !== undefined) ? `${anime.rating}/10` : null;
-  const predictedMatch = `${meta.predictedMatch}% توافق`;
   const watchQuery = encodeURIComponent(anime.nameEn || anime.name);
+
+  const handleSaveRating = () => {
+    const trimmed = ratingDraft.trim();
+    if (!trimmed) {
+      onUpdateRating(anime.id, null);
+      setEditingRating(false);
+      return;
+    }
+    const val = parseFloat(trimmed);
+    if (!Number.isFinite(val)) return;
+    const normalized = Math.round(Math.min(10, Math.max(0, val)) * 10) / 10;
+    onUpdateRating(anime.id, normalized);
+    setEditingRating(false);
+  };
 
   const handleIncrementEpisode = (e: React.MouseEvent) => {
     e.stopPropagation();
-    const newCount = watched + 1;
-    onUpdateEpisode(anime.id, newCount);
+    onUpdateEpisode(anime.id, watched + 1);
+  };
+
+  const handleDecrementEpisode = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onUpdateEpisode(anime.id, Math.max(0, watched - 1));
   };
 
   return (
     <div
       onClick={() => setExpanded(!expanded)}
-      className="bg-purple-900/5 hover:bg-purple-900/15 border border-purple-900/20 hover:border-purple-500/40 rounded-xl p-3.5 sm:p-4 transition-all duration-200 cursor-pointer shadow-sm group relative"
+      className="card-cv flex flex-col justify-between bg-purple-900/5 hover:bg-purple-900/15 border border-purple-900/20 hover:border-purple-500/40 rounded-xl p-3.5 sm:p-4 transition-colors duration-200 cursor-pointer shadow-sm group relative"
     >
-      <div className="flex items-start sm:items-center gap-3">
-        {/* Status Dot Indicator */}
-        <span
-          className="text-sm select-none mt-1 sm:mt-0"
-          style={{ color: statusMeta.color }}
-          title={statusMeta.label}
-        >
-          {statusMeta.dot}
-        </span>
-
+      <div className="flex items-start gap-3">
         {/* Thumbnail Image */}
-        {anime.imageUrl && (
+        {anime.imageUrl && !imgFailed ? (
           <img
             src={anime.imageUrl}
             alt={anime.name}
+            width={56}
+            height={80}
             loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
-            className="w-12 h-16 object-cover rounded-lg border border-slate-700/70 shadow-sm shrink-0 bg-slate-900"
+            onError={() => setImgFailed(true)}
+            className="w-14 h-20 object-cover rounded-lg border border-slate-700/70 shadow-sm shrink-0 bg-slate-900"
           />
+        ) : (
+          <div
+            className="flex w-14 h-20 items-center justify-center rounded-lg border border-slate-800 bg-slate-900/80 shrink-0 text-lg select-none"
+            style={{ color: statusMeta.color }}
+            title={statusMeta.label}
+          >
+            {statusMeta.dot}
+          </div>
         )}
 
         {/* Core Metadata & Dual Ratings */}
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h3 className="text-xs sm:text-sm font-semibold text-slate-100 truncate">
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="text-xs sm:text-sm font-semibold text-slate-100 leading-snug line-clamp-2 min-w-0">
               {isSecret ? (
-                <span className="blur-xs hover:blur-none transition-all text-slate-500">
-                  {anime.name}
+                <span className="inline-flex items-center gap-1.5 text-slate-400">
+                  <span>🔒</span> {anime.name}
                 </span>
               ) : (
                 anime.name
               )}
             </h3>
-
-            {/* ISOLATED RATING BADGES (Strict Rule #2) */}
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {/* 1. Global Rating Badge */}
-              <span 
-                className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-mono font-semibold text-amber-300 bg-amber-950/40 border border-amber-500/30 px-1.5 py-0.5 rounded shadow-xs"
-                title="التقييم العالمي الموثق (MAL / IMDb / AniList)"
-              >
-                <Globe className="w-2.5 h-2.5 text-amber-400" />
-                <span>★ {globalScore.toFixed(1)}/10</span>
-                <span className="text-[9px] text-amber-400/70 font-sans hidden sm:inline">(عالمي)</span>
-              </span>
-
-              {anime.metadataSource && (
-                <span
-                  className="inline-flex items-center gap-1 text-[9px] font-medium text-cyan-200 bg-cyan-950/40 border border-cyan-700/30 px-1.5 py-0.5 rounded"
-                  title="مصدر بيانات هذا العمل؛ راجعه عند وجود اختلافات"
-                >
-                  بيانات: {anime.metadataSource}
-                </span>
-              )}
-
-              {/* 2. Personal / Predicted Rating Badge */}
-              {personalScore ? (
-                <span 
-                  className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-mono font-semibold text-emerald-300 bg-emerald-950/40 border border-emerald-500/30 px-1.5 py-0.5 rounded shadow-xs"
-                  title="تقييمك الشخصي المسجل"
-                >
-                  <Star className="w-2.5 h-2.5 fill-emerald-400 text-emerald-400" />
-                  <span>{personalScore}</span>
-                  <span className="text-[9px] text-emerald-400/70 font-sans hidden sm:inline">(شخصي)</span>
-                </span>
-              ) : (
-                <span 
-                  className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-mono font-semibold text-purple-300 bg-purple-950/50 border border-purple-500/30 px-1.5 py-0.5 rounded shadow-xs"
-                  title="نسبة التوافق المتوقعة بناءً على ذوقك بالسجل"
-                >
-                  <Sparkles className="w-2.5 h-2.5 text-purple-400" />
-                  <span>🎯 {predictedMatch}</span>
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="text-[11px] text-slate-400 font-mono truncate mt-0.5">
-            {anime.nameEn} • ({watched.toLocaleString('ar-EG')} / {total > 0 ? total.toLocaleString('ar-EG') : 'غير معروف'} حلقة)
-          </div>
-
-          {/* شارة الموسم الجديد (من الفحص الآلي) */}
-          {isNewsworthy(anime.seasonInfo) && (
-            <div
-              className="inline-flex items-center gap-1 text-[10px] mt-1 px-1.5 py-0.5 rounded border max-w-full"
-              style={{
-                color: SEASON_BADGE_COLORS[anime.seasonInfo!.kind],
-                borderColor: `${SEASON_BADGE_COLORS[anime.seasonInfo!.kind]}55`,
-                background: `${SEASON_BADGE_COLORS[anime.seasonInfo!.kind]}14`,
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                setExpanded(prev => !prev);
               }}
-              title={describeSeasonInfo(anime.seasonInfo!)}
+              aria-label={expanded ? 'طي التفاصيل' : 'عرض التفاصيل'}
+              aria-expanded={expanded}
+              className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-slate-800/70 hover:text-slate-200 cursor-pointer"
             >
-              <Radio className="w-2.5 h-2.5 shrink-0" />
-              <span className="truncate">
-                {KIND_LABELS[anime.seasonInfo!.kind]}
-                {!anime.seasonInfo!.isSelf && anime.seasonInfo!.title ? ` — ${anime.seasonInfo!.title}` : ''}
+              {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </button>
+          </div>
+
+          {/* ISOLATED RATING BADGES */}
+          <div className="flex items-center gap-1.5 flex-wrap mt-1">
+            {/* 1. Global Rating Badge */}
+            <span
+              className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-mono font-semibold text-amber-300 bg-amber-950/40 border border-amber-500/30 px-1.5 py-0.5 rounded shadow-xs tabular-nums"
+              title="التقييم العالمي الموثق (MAL / IMDb / AniList)"
+            >
+              <Globe className="w-2.5 h-2.5 text-amber-400" />
+              <span>★ {globalScore.toFixed(1)}/10</span>
+              <span className="text-[9px] text-amber-400/70 font-sans hidden sm:inline">(عالمي)</span>
+            </span>
+
+            {anime.metadataSource && (
+              <span
+                className="inline-flex items-center gap-1 text-[9px] font-medium text-cyan-200 bg-cyan-950/40 border border-cyan-700/30 px-1.5 py-0.5 rounded"
+                title="مصدر بيانات هذا العمل؛ راجعه عند وجود اختلافات"
+              >
+                بيانات: {anime.metadataSource}
+              </span>
+            )}
+
+            {/* 2. Personal Rating Badge */}
+            {personalScore && (
+              <span
+                className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-mono font-semibold text-emerald-300 bg-emerald-950/40 border border-emerald-500/30 px-1.5 py-0.5 rounded shadow-xs tabular-nums"
+                title="تقييمك الشخصي المسجل"
+              >
+                <Star className="w-2.5 h-2.5 fill-emerald-400 text-emerald-400" />
+                <span>{personalScore}</span>
+                <span className="text-[9px] text-emerald-400/70 font-sans hidden sm:inline">(شخصي)</span>
+              </span>
+            )}
+          </div>
+
+          <div className="text-[11px] text-slate-400 font-mono truncate mt-1 tabular-nums">
+            {anime.nameEn} • ({watched.toLocaleString('ar-EG')} / {total > 0 ? total.toLocaleString('ar-EG') : 'غير معروف'} حلقة)
+            {anime.releasedEpisodes != null && total > 0 && anime.releasedEpisodes < total && (
+              <span className="text-cyan-400/90 mr-1.5">• صدر {anime.releasedEpisodes}</span>
+            )}
+          </div>
+
+          {anime.seasonInfo && isNewsworthy(anime.seasonInfo) && (
+            <div className="mt-1.5">
+              <span
+                className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md border"
+                style={{
+                  color: SEASON_BADGE_COLORS[anime.seasonInfo.kind] || '#38bdf8',
+                  borderColor: `${SEASON_BADGE_COLORS[anime.seasonInfo.kind] || '#38bdf8'}45`,
+                  backgroundColor: `${SEASON_BADGE_COLORS[anime.seasonInfo.kind] || '#38bdf8'}15`,
+                }}
+              >
+                <Radio className="w-2.5 h-2.5" />
+                <span>{KIND_LABELS[anime.seasonInfo.kind] || anime.seasonInfo.kind}</span>
               </span>
             </div>
           )}
 
           {/* Mini progress bar */}
-          <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden mt-2">
+          <div className="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden mt-2.5">
             <div
               className="h-full rounded-full transition-all duration-300"
               style={{
@@ -206,110 +252,99 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
               }}
             />
           </div>
-          {(anime.seasonProgress?.length ?? 0) > 1 && (
-            <div className="mt-2">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowSeasons(prev => !prev);
-                }}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-800 bg-slate-900/70 px-2 py-0.5 text-[10px] font-medium text-slate-300 hover:border-purple-500/40 hover:text-purple-200 transition-colors cursor-pointer"
-              >
-                <Layers className="h-3 w-3 text-purple-400" />
-                <span>المواسم ({anime.seasonProgress!.length})</span>
-                {showSeasons ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-              </button>
-              {showSeasons && (
-                <ul className="mt-2 space-y-1.5 border-t border-slate-800/70 pt-2 text-[11px] text-slate-300">
-                  {anime.seasonProgress!.map((s, i) => {
-                    const t = s.episodes || s.releasedEpisodes || 0;
-                    const w = s.watchedEpisodes || 0;
-                    const pct = t > 0 ? Math.min(100, Math.round((w / t) * 100)) : 0;
-                    const isExcluded = s.includeInSeriesTotal === false;
-                    const seasonDone = t > 0 && w >= t;
-                    const adjustSeason = (e: React.MouseEvent, delta: number) => {
-                      e.stopPropagation();
-                      if (!onSaveSeasonProgress) return;
-                      const nextParts = anime.seasonProgress!.map((part, idx) => {
-                        if (idx !== i) return part;
-                        const maxEp = part.episodes > 0 ? part.episodes : 10000;
-                        const nextWatched = Math.max(0, Math.min(maxEp, (part.watchedEpisodes || 0) + delta));
-                        return { ...part, watchedEpisodes: nextWatched };
-                      });
-                      onSaveSeasonProgress(anime.id, nextParts);
-                    };
-                    return (
-                      <li
-                        key={s.key || `${s.anilistId ?? 's'}-${i}`}
-                        className={`flex items-center gap-2 rounded-md px-1.5 py-0.5 ${isExcluded ? 'bg-slate-900/40 text-slate-500' : 'bg-slate-900/60'}`}
-                      >
-                        <span className="truncate flex-1" title={s.title || `الموسم ${i + 1}`}>
-                          {s.title || `الموسم ${i + 1}`}
-                          {s.format && s.format !== 'TV' && (
-                            <span className="mr-1 rounded bg-slate-800 px-1 py-0.2 text-[9px] text-slate-400">
-                              {s.format}
-                            </span>
-                          )}
-                          {isExcluded && (
-                            <span className="mr-1 text-[9px] text-slate-500">(مستثنى)</span>
-                          )}
-                        </span>
-                        <span className={`font-mono text-[10px] ${seasonDone ? 'text-emerald-400' : 'text-slate-300'}`}>
-                          {w}/{t || '؟'}
-                        </span>
-                        <span className="hidden sm:block w-12 h-1 bg-slate-950 rounded-full overflow-hidden shrink-0">
-                          <span
-                            className={`block h-full transition-all duration-300 ${seasonDone ? 'bg-emerald-500' : isExcluded ? 'bg-slate-600' : 'bg-purple-500'}`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </span>
-                        {onSaveSeasonProgress && (
-                          <span className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={(e) => adjustSeason(e, -1)}
-                              disabled={w <= 0}
-                              title="إنقاص حلقة من هذا الموسم"
-                              className="rounded border border-slate-700 bg-slate-950 px-1 py-0 text-[10px] text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer"
-                            >
-                              -
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => adjustSeason(e, 1)}
-                              disabled={t > 0 && w >= t}
-                              title="إضافة حلقة لهذا الموسم (+1)"
-                              className="rounded bg-purple-700/70 px-1.5 py-0 text-[10px] font-bold text-white hover:bg-purple-600 disabled:opacity-30 cursor-pointer"
-                            >
-                              +1
-                            </button>
-                          </span>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          )}
         </div>
+      </div>
 
-        {/* Actions & Status Badge */}
-        <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
-          {/* Quick episode increment (+1) button */}
-          {anime.status !== 'done' && (total <= 0 || watched < total) && (
-            <button
-              onClick={handleIncrementEpisode}
-              title="إضافة حلقة مشاهدة (+1)"
-              className="flex items-center gap-1 bg-purple-950/60 hover:bg-purple-600 text-purple-300 hover:text-white border border-purple-500/30 px-2 py-1 rounded-lg text-xs font-mono transition-all active:scale-95 cursor-pointer"
-            >
-              <PlusCircle className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">+1</span>
-            </button>
-          )}
+      {/* Expandable inline seasons breakdown */}
+      {(anime.seasonProgress?.length ?? 0) > 1 && showSeasons && (
+        <ul
+          onClick={e => e.stopPropagation()}
+          className="mt-2.5 space-y-1.5 border-t border-slate-800/70 pt-2.5 text-[11px] text-slate-300"
+        >
+          {anime.seasonProgress!.map((s, i) => {
+            const t = s.episodes || s.releasedEpisodes || 0;
+            const w = s.watchedEpisodes || 0;
+            const pct = t > 0 ? Math.min(100, Math.round((w / t) * 100)) : 0;
+            const isExcluded = s.includeInSeriesTotal === false;
+            const isUnreleased = s.releasedEpisodes === 0 || s.status === 'NOT_YET_RELEASED';
+            const seasonDone = !isUnreleased && t > 0 && w >= t;
+            const maxAllowed =
+              s.status === 'RELEASING' && s.releasedEpisodes != null
+                ? (s.episodes > 0 ? Math.min(s.episodes, s.releasedEpisodes + 2) : s.releasedEpisodes + 2)
+                : (s.episodes > 0 ? s.episodes : 10000);
+            const adjustSeason = (e: React.MouseEvent, delta: number) => {
+              e.stopPropagation();
+              if (!onSaveSeasonProgress || (delta > 0 && isUnreleased)) return;
+              const nextParts = anime.seasonProgress!.map((part, idx) => {
+                if (idx !== i) return part;
+                const partCap =
+                  part.status === 'RELEASING' && part.releasedEpisodes != null
+                    ? (part.episodes > 0 ? Math.min(part.episodes, part.releasedEpisodes + 2) : part.releasedEpisodes + 2)
+                    : (part.episodes > 0 ? part.episodes : 10000);
+                const nextWatched = Math.max(0, Math.min(partCap, (part.watchedEpisodes || 0) + delta));
+                return { ...part, watchedEpisodes: nextWatched };
+              });
+              onSaveSeasonProgress(anime.id, nextParts);
+            };
+            return (
+              <li
+                key={s.key || `${s.anilistId ?? 's'}-${i}`}
+                className={`flex items-center gap-2 rounded-md px-2 py-1 ${isExcluded ? 'bg-slate-900/40 text-slate-500' : 'bg-slate-900/60'}`}
+              >
+                <span className="truncate flex-1" title={s.title || `الموسم ${i + 1}`}>
+                  {s.title || `الموسم ${i + 1}`}
+                  {s.format && s.format !== 'TV' && (
+                    <span className="mr-1 rounded bg-slate-800 px-1 py-0.2 text-[9px] text-slate-400">
+                      {s.format}
+                    </span>
+                  )}
+                  {isExcluded && (
+                    <span className="mr-1 text-[9px] text-slate-500">(مستثنى)</span>
+                  )}
+                  {isUnreleased && (
+                    <span className="mr-1 text-[9px] text-amber-400/90">(لم يُعرض بعد)</span>
+                  )}
+                </span>
+                <span className={`font-mono text-[10px] tabular-nums ${seasonDone ? 'text-emerald-400' : 'text-slate-300'}`}>
+                  {w}/{t || '؟'}
+                </span>
+                <span className="hidden sm:block w-12 h-1 bg-slate-950 rounded-full overflow-hidden shrink-0">
+                  <span
+                    className={`block h-full transition-all duration-300 ${seasonDone ? 'bg-emerald-500' : isExcluded ? 'bg-slate-600' : 'bg-purple-500'}`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </span>
+                {onSaveSeasonProgress && (
+                  <span className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => adjustSeason(e, -1)}
+                      disabled={w <= 0}
+                      title="إنقاص حلقة من هذا الموسم"
+                      className="rounded border border-slate-700 bg-slate-950 px-2 py-1 min-h-[34px] sm:min-h-[24px] text-[11px] text-slate-300 hover:text-white disabled:opacity-30 cursor-pointer"
+                    >
+                      -
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => adjustSeason(e, 1)}
+                      disabled={isUnreleased || (maxAllowed > 0 && w >= maxAllowed)}
+                      title={isUnreleased ? 'هذا الجزء لم يُعرض بعد' : 'إضافة حلقة لهذا الموسم (+1)'}
+                      className="rounded bg-purple-700/80 px-2 py-1 min-h-[34px] sm:min-h-[24px] text-[11px] font-bold text-white hover:bg-purple-600 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      +1
+                    </button>
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
-          {/* Status Badge */}
+      {/* Dedicated Bottom Quick-Action Strip */}
+      <div className="mt-3 pt-2.5 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           <span
             className="text-[10px] sm:text-xs rounded-md px-2 py-1 font-mono whitespace-nowrap"
             style={{
@@ -320,17 +355,71 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
           >
             {statusMeta.label}
           </span>
+          {(anime.seasonProgress?.length ?? 0) > 1 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowSeasons(prev => !prev);
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-800 bg-slate-900/70 px-2.5 min-h-[36px] sm:min-h-[30px] text-[10px] font-medium text-slate-300 hover:border-purple-500/40 hover:text-purple-200 transition-colors cursor-pointer"
+            >
+              <Layers className="h-3 w-3 text-purple-400" />
+              <span>المواسم ({anime.seasonProgress!.length})</span>
+              {showSeasons ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+            </button>
+          )}
+        </div>
 
-          <span className="text-slate-500 text-xs">
-            {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onTogglePin && (
+            <button
+              type="button"
+              onClick={e => {
+                e.stopPropagation();
+                onTogglePin(anime.id);
+              }}
+              title={isPinned ? 'إلغاء التثبيت' : 'تثبيت في الأعلى (متزامن عبر الأجهزة)'}
+              aria-label={isPinned ? 'إلغاء التثبيت' : 'تثبيت'}
+              className={`touch-btn inline-flex items-center justify-center rounded-lg border px-2 py-1.5 transition cursor-pointer ${
+                isPinned
+                  ? 'border-amber-500/50 bg-amber-950/50 text-amber-300'
+                  : 'border-slate-800 bg-slate-950/50 text-slate-500 hover:border-amber-500/30 hover:text-amber-200'
+              }`}
+            >
+              <Pin className={`w-3.5 h-3.5 ${isPinned ? 'fill-amber-400' : ''}`} />
+            </button>
+          )}
+          {watched > 0 && (
+            <button
+              type="button"
+              onClick={handleDecrementEpisode}
+              title="إنقاص حلقة (-1)"
+              aria-label="إنقاص حلقة"
+              className="touch-btn inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-950/70 px-2.5 py-1.5 text-xs font-mono text-slate-300 hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {anime.status !== 'done' && (total <= 0 || watched < total) && (
+            <button
+              type="button"
+              onClick={handleIncrementEpisode}
+              title="إضافة حلقة مشاهدة (+1)"
+              aria-label="إضافة حلقة"
+              className="touch-btn inline-flex items-center justify-center gap-1 bg-purple-950/70 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all active:scale-95 cursor-pointer"
+            >
+              <PlusCircle className="w-3.5 h-3.5" />
+              <span>+1</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* PRE-WATCH METADATA TOGGLE & BREAKDOWN (Strict Rule #3) */}
+      {/* PRE-WATCH METADATA TOGGLE & BREAKDOWN */}
       {isUnwatched && (
-        <div 
-          onClick={(e) => e.stopPropagation()} 
+        <div
+          onClick={(e) => e.stopPropagation()}
           className="mt-3 pt-2.5 border-t border-purple-900/20"
         >
           <div className="flex items-center justify-between">
@@ -341,15 +430,11 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
               <Compass className="w-3.5 h-3.5 text-purple-400" />
               <span>{showPreWatchDetails ? 'إخفاء بطاقة التشريح قبل المشاهدة' : '🔍 فحص وتشريح العمل قبل البدء (Pre-Watch Metadata)'}</span>
             </button>
-            <span className="text-[10px] text-slate-500 font-mono">
-              توقع التوافق: <strong className="text-purple-400">{predictedMatch}</strong>
-            </span>
           </div>
 
           {showPreWatchDetails && (
             <div className="mt-2.5 p-3 rounded-lg bg-slate-950/80 border border-purple-900/30 text-xs space-y-2 animate-fadeIn">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {/* 1. Demographic & Main Genre */}
                 <div className="flex items-start gap-2 bg-slate-900/50 p-2 rounded border border-slate-800/80">
                   <Compass className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
                   <div>
@@ -358,7 +443,6 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                   </div>
                 </div>
 
-                {/* 2. Tone & Vibe */}
                 <div className="flex items-start gap-2 bg-slate-900/50 p-2 rounded border border-slate-800/80">
                   <Flame className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
                   <div>
@@ -367,7 +451,6 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                   </div>
                 </div>
 
-                {/* 3. Sub-genres & Themes */}
                 <div className="flex items-start gap-2 bg-slate-900/50 p-2 rounded border border-slate-800/80">
                   <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                   <div>
@@ -382,7 +465,6 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                   </div>
                 </div>
 
-                {/* 4. Pacing Advisory */}
                 <div className="flex items-start gap-2 bg-slate-900/50 p-2 rounded border border-slate-800/80">
                   <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
                   <div>
@@ -425,30 +507,32 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                 type="number"
                 min={0}
                 max={total > 0 ? total : undefined}
-                value={episodeDraft}
-                onChange={e => setEpisodeDraft(e.target.value)}
-                onBlur={commitEpisodeDraft}
-                onKeyDown={e => {
+                value={watchedDraft}
+                onChange={(e) => setWatchedDraft(e.target.value)}
+                onBlur={commitWatchedDraft}
+                onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    e.currentTarget.blur();
+                    commitWatchedDraft();
+                    (e.currentTarget as HTMLInputElement).blur();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setWatchedDraft(String(watched));
+                    (e.currentTarget as HTMLInputElement).blur();
                   }
                 }}
-                onClick={e => e.stopPropagation()}
                 className="w-16 bg-slate-900 border border-slate-800 text-slate-100 text-base sm:text-xs font-mono rounded-md px-2 py-1 text-center focus:outline-none focus:border-purple-500"
               />
               <span className="text-xs text-slate-500 font-mono">/ {total > 0 ? total.toLocaleString('ar-EG') : 'عدد غير معروف'}</span>
             </div>
           </div>
 
-          {/* Stopped info if any */}
           {anime.episodeStopped && (
             <div className="text-xs text-rose-300/90 italic bg-rose-950/20 border border-rose-900/30 p-2 rounded-lg">
               📌 {anime.episodeStopped}
             </div>
           )}
 
-          {/* فحص المواسم لهذا العمل */}
           {onCheckSeason && (
             <div className="bg-slate-950/60 border border-slate-800 p-2.5 rounded-lg space-y-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -484,7 +568,6 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
             </div>
           )}
 
-          {/* Next Release Information (إدخال يدوي قديم) */}
           {anime.nextRelease && !anime.seasonInfo && (
             <div className="bg-sky-950/20 border border-sky-800/40 p-2.5 rounded-lg">
               <div className="text-xs text-sky-400 font-medium">مستجدات الإصدار:</div>
@@ -497,14 +580,12 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
             </div>
           )}
 
-          {/* Synopsis */}
           {anime.synopsis && (
             <div className="text-xs text-slate-300 leading-relaxed bg-slate-900/30 p-2.5 rounded-lg italic">
-              "{anime.synopsis}"
+              &quot;{anime.synopsis}&quot;
             </div>
           )}
 
-          {/* Where to watch: availability depends on country and licensing; these are search destinations, not guarantees. */}
           <div className="rounded-lg border border-slate-800 bg-slate-950/55 p-2.5 space-y-2">
             <div className="text-[11px] font-semibold text-slate-300">أين يمكن مشاهدته؟ <span className="font-normal text-slate-500">— ابحث في الخدمات</span></div>
             <div className="flex flex-wrap gap-1.5">
@@ -516,40 +597,93 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
             <p className="text-[10px] text-slate-600">التوفر حسب الدولة وحقوق العرض؛ لا تعني هذه الروابط أن العمل متاح على الخدمة المحددة.</p>
           </div>
 
-          {/* Rating Edit & Delete Row */}
-          <div className="flex items-center justify-between pt-1">
-            <div className="flex items-center gap-1.5 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
               <Star className="w-3.5 h-3.5 text-amber-400" />
               <span>التقييم الشخصي:</span>
               {editingRating ? (
-                <input
-                  type="number"
-                  step="0.1"
-                  min="1"
-                  max="10"
-                  defaultValue={anime.rating || 8}
-                  onBlur={(e) => {
-                    const val = parseFloat(e.target.value);
-                    onUpdateRating(anime.id, isNaN(val) ? null : val);
-                    setEditingRating(false);
-                  }}
-                  autoFocus
-                  className="w-14 bg-slate-900 border border-amber-500 text-amber-400 text-base sm:text-xs font-mono rounded px-1.5 py-0.5 text-center"
-                />
+                <div className="flex items-center gap-1">
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="10"
+                    value={ratingDraft}
+                    placeholder="0 - 10"
+                    onChange={(e) => setRatingDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSaveRating();
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setEditingRating(false);
+                      }
+                    }}
+                    autoFocus
+                    className="w-16 bg-slate-900 border border-amber-500 text-amber-400 text-base sm:text-xs font-mono rounded px-1.5 py-0.5 text-center focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveRating}
+                    title="حفظ التقييم"
+                    className="inline-flex items-center gap-0.5 rounded bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 min-h-[34px] sm:min-h-0 text-[10px] font-bold text-white cursor-pointer"
+                  >
+                    <Check className="w-3 h-3" />
+                    <span>حفظ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingRating(false)}
+                    title="إلغاء"
+                    className="inline-flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 p-1.5 min-h-[34px] min-w-[34px] sm:min-h-0 sm:min-w-0 text-slate-300 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                  {anime.rating != null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateRating(anime.id, null);
+                        setEditingRating(false);
+                      }}
+                      title="مسح التقييم الشخصي"
+                      className="rounded border border-rose-500/30 bg-rose-950/40 px-2.5 py-1.5 min-h-[34px] sm:min-h-0 text-[10px] text-rose-300 hover:bg-rose-900/50 cursor-pointer"
+                    >
+                      مسح
+                    </button>
+                  )}
+                </div>
               ) : (
-                <button
-                  onClick={() => setEditingRating(true)}
-                  className="text-amber-400 font-mono font-bold hover:underline cursor-pointer flex items-center gap-1"
-                >
-                  {anime.rating ? `★ ${anime.rating}/10` : 'إضافة تقييم شخصي'}
-                  <Edit3 className="w-3 h-3 text-slate-500" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRatingDraft(anime.rating != null ? String(anime.rating) : '');
+                      setEditingRating(true);
+                    }}
+                    className="text-amber-400 font-mono font-bold hover:underline cursor-pointer flex items-center gap-1 min-h-[34px] sm:min-h-0"
+                  >
+                    {anime.rating != null ? `★ ${anime.rating}/10` : 'إضافة تقييم شخصي'}
+                    <Edit3 className="w-3 h-3 text-slate-500" />
+                  </button>
+                  {anime.rating != null && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateRating(anime.id, null)}
+                      title="مسح التقييم الشخصي"
+                      className="text-[10px] text-slate-500 hover:text-rose-400 cursor-pointer px-1 py-1"
+                    >
+                      (مسح)
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
             {isConfirmingDelete ? (
-              <div 
-                onClick={(e) => e.stopPropagation()} 
+              <div
+                onClick={(e) => e.stopPropagation()}
                 className="flex items-center gap-1.5 bg-rose-950/60 border border-rose-800/60 px-2 py-1 rounded text-xs animate-fadeIn"
               >
                 <span className="text-rose-200 text-[11px]">تأكيد الحذف؟</span>
@@ -558,13 +692,13 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                     onDeleteAnime(anime.id);
                     setIsConfirmingDelete(false);
                   }}
-                  className="bg-rose-600 hover:bg-rose-500 text-white px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer"
+                  className="bg-rose-600 hover:bg-rose-500 text-white px-2.5 py-1.5 min-h-[34px] sm:min-h-0 rounded text-[10px] font-bold transition-all cursor-pointer"
                 >
                   نعم، احذف
                 </button>
                 <button
                   onClick={() => setIsConfirmingDelete(false)}
-                  className="bg-slate-800 hover:bg-slate-700 text-slate-300 px-1.5 py-0.5 rounded text-[10px] transition-all cursor-pointer"
+                  className="bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1.5 min-h-[34px] sm:min-h-0 rounded text-[10px] transition-all cursor-pointer"
                 >
                   إلغاء
                 </button>
@@ -575,7 +709,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                   e.stopPropagation();
                   setIsConfirmingDelete(true);
                 }}
-                className="text-slate-500 hover:text-rose-400 text-xs flex items-center gap-1 transition-all cursor-pointer px-1.5 py-1 rounded hover:bg-rose-950/30"
+                className="text-slate-500 hover:text-rose-400 text-xs flex items-center gap-1 transition-all cursor-pointer px-2 py-1.5 min-h-[34px] sm:min-h-0 rounded hover:bg-rose-950/30"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>حذف</span>
@@ -587,3 +721,5 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     </div>
   );
 };
+
+export const AnimeCard = React.memo(AnimeCardComponent);

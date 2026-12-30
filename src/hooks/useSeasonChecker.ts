@@ -45,7 +45,9 @@ export const toTarget = (a: AnimeItem): SeasonCheckTarget => ({
 export function useSeasonChecker(
   listRef: MutableRefObject<AnimeItem[]>,
   applyResult: (id: number, info: SeasonInfo, parts?: AnimeSeasonProgress[]) => void,
-  notify: (msg: string) => void
+  notify: (msg: string) => void,
+  syncedLastCheckedAt?: string | null,
+  onCheckedAtChange?: (iso: string) => void
 ) {
   const [progress, setProgress] = useState<SeasonCheckProgress>({
     running: false,
@@ -55,7 +57,8 @@ export function useSeasonChecker(
     startedAt: null,
     error: null,
   });
-  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(() => safeGet(SEASON_CHECK_KEY));
+  const [localLastCheckedAt, setLocalLastCheckedAt] = useState<string | null>(() => safeGet(SEASON_CHECK_KEY));
+  const lastCheckedAt = syncedLastCheckedAt || localLastCheckedAt;
   const controllerRef = useRef<AbortController | null>(null);
 
   const run = useCallback(
@@ -92,7 +95,8 @@ export function useSeasonChecker(
           if (opts.markTimestamp !== false) {
             const now = new Date().toISOString();
             safeSet(SEASON_CHECK_KEY, now);
-            setLastCheckedAt(now);
+            setLocalLastCheckedAt(now);
+            onCheckedAtChange?.(now);
           }
           if (!opts.silent || newsCount > 0) {
             notify(`📡 اكتمل فحص المواسم (${targets.length} عمل): ${newsCount} عمل لديه جديد`);

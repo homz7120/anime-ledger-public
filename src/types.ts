@@ -158,3 +158,123 @@ export interface JikanAnimeResult {
   genres?: string[];
   status?: string | null;
 }
+
+export type AppSectionTab = 'anime' | 'manga' | 'authors';
+
+export interface MangaAuthorInfo {
+  nameEn: string;
+  nameJp?: string | null;
+  anilistStaffId?: number | null;
+  role?: string | null;
+}
+
+export interface MangaItem {
+  id: number;
+  name: string;
+  nameEn: string;
+  nameJp?: string | null;
+  status: AnimeStatus;
+  category: AnimeCategory;
+  rating?: number | null;
+  globalRating?: number | null;
+  chapters: number;
+  readChapters: number;
+  volumes?: number | null;
+  synopsis: string;
+  chapterStopped?: string | null;
+  imageUrl?: string | null;
+  malId?: number | null;
+  anilistId?: number | null;
+  mediaFormat?: string | null;
+  publishingStatus?: string | null;
+  authors?: MangaAuthorInfo[];
+  metadataSource?: AnimeMetadataSource | null;
+}
+
+export type NewManga = Omit<MangaItem, 'id'>;
+
+export interface MangaSearchResult {
+  nameAr: string;
+  nameEn: string;
+  nameJp?: string | null;
+  chapters: number;
+  volumes?: number | null;
+  synopsis: string;
+  rating: number | null;
+  imageUrl: string | null;
+  malId: number | null;
+  anilistId?: number | null;
+  year?: number | null;
+  genres?: string[];
+  status?: string | null;
+  format?: string | null;
+  authors?: MangaAuthorInfo[];
+  source?: AnimeMetadataSource;
+}
+
+export interface FollowedAuthor {
+  id: string;
+  name_en: string;
+  name_jp: string | null;
+  anilist_staff_id: number | null;
+  linked_manga_titles?: string[];
+  created_at: string;
+}
+
+export interface AuthorNewsItem {
+  id: string;
+  title: string;
+  url: string;
+  source: 'Anime News Network' | 'Crunchyroll News' | 'Google News';
+  publishedAt: string;
+  snippet: string;
+  matchedAuthors: Array<{ id: string; name_en: string; name_jp: string | null }>;
+}
+
+export interface StaffSearchResult {
+  anilistStaffId: number;
+  nameEn: string;
+  nameJp: string | null;
+  imageUrl: string | null;
+  notableWorks: string[];
+}
+
+export interface StremioIgnoredStore {
+  /** أنميات جديدة رفض المستخدم اقتراح إضافتها (لن تُقترح مرة ثانية أبداً) */
+  newAnilistIds: number[];
+  newStremioIds: string[];
+  /** تحديثات حلقات رفضها المستخدم: animeId -> آخر عدد حلقات متجاهَل (لا يُقترح مجدداً إلا إذا زاد عنه لاحقاً) */
+  updatesByAnimeId: Record<string, number>;
+}
+
+export interface StremioManualLink {
+  animeId: number;
+  anilistId?: number | null;
+  animeName?: string;
+  seasonOffset?: number;
+  updatedAt: string;
+}
+
+export interface UserPreferences {
+  activeSection?: AppSectionTab;
+  viewMode?: 'cards' | 'compact';
+  sortBy?: 'default' | 'rating' | 'episodes' | 'name';
+  mangaViewMode?: 'cards' | 'compact';
+  mangaSortBy?: 'default' | 'rating' | 'chapters' | 'name';
+  trackingCollapsed?: boolean;
+  aiProvider?: 'local' | 'gemini';
+  notificationsWanted?: boolean;
+}
+
+export interface UserSyncState {
+  schemaVersion: 1;
+  deletedTitles: string[];
+  pinnedAnimeIds: number[];
+  pinnedMangaIds: number[];
+  stremioIgnored: StremioIgnoredStore;
+  stremioDismissedFingerprint: string | null;
+  stremioManualLinks: Record<string, StremioManualLink>;
+  lastSeasonCheckAt: string | null;
+  preferences: UserPreferences;
+  updatedAt: string;
+}

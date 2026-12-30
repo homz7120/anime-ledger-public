@@ -23,6 +23,8 @@ interface Props {
   notificationsSupported: boolean;
   onEnableNotifications: () => void;
   onSaveSeasonProgress: (id: number, parts: AnimeSeasonProgress[]) => void;
+  collapsed?: boolean;
+  onToggleCollapsed?: (next: boolean) => void;
 }
 
 type TrackerTab = 'all' | 'airing' | 'upcoming' | 'announced' | 'hiatus' | 'finished';
@@ -80,10 +82,12 @@ function timeAgo(iso: string | null): string {
 export const MediaTrackingSection: React.FC<Props> = ({
   animeList, progress, lastCheckedAt, onCheckAll, onCheckQuick, onCancel,
   notificationsEnabled, notificationsSupported, onEnableNotifications, onSaveSeasonProgress,
+  collapsed: syncedCollapsed, onToggleCollapsed,
 }) => {
   const [tab, setTab] = useState<TrackerTab>('all');
   const [showAll, setShowAll] = useState(false);
-  const [collapsed, setCollapsed] = useState(() => safeGet(COLLAPSED_KEY) === 'true');
+  const [localCollapsed, setLocalCollapsed] = useState(() => safeGet(COLLAPSED_KEY) === 'true');
+  const collapsed = typeof syncedCollapsed === 'boolean' ? syncedCollapsed : localCollapsed;
   const [showAuditPanel, setShowAuditPanel] = useState(false);
   const [auditFilter, setAuditFilter] = useState<AuditFilter>('issues');
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -154,15 +158,14 @@ export const MediaTrackingSection: React.FC<Props> = ({
         : auditItems;
 
   const toggleCollapsed = () => {
-    setCollapsed(current => {
-      const next = !current;
-      safeSet(COLLAPSED_KEY, String(next));
-      return next;
-    });
+    const next = !collapsed;
+    setLocalCollapsed(next);
+    safeSet(COLLAPSED_KEY, String(next));
+    onToggleCollapsed?.(next);
   };
 
   return (
-    <section className="mx-auto max-w-7xl px-4 pb-6 sm:px-8">
+    <section className="app-container pb-6">
       <div className="overflow-hidden rounded-2xl border border-cyan-500/20 bg-slate-900/55">
         <div className="flex flex-col gap-3 bg-gradient-to-l from-cyan-950/45 via-slate-900/70 to-violet-950/30 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div className="min-w-0">
@@ -174,20 +177,20 @@ export const MediaTrackingSection: React.FC<Props> = ({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button onClick={onEnableNotifications} disabled={!notificationsSupported} className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-950/35 px-3 py-2 text-[11px] font-medium text-emerald-200 hover:bg-emerald-900/45 disabled:opacity-40" title={!notificationsSupported ? 'هذا المتصفح لا يدعم إشعارات النظام' : undefined}>
+            <button onClick={onEnableNotifications} disabled={!notificationsSupported} className="touch-btn inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-950/35 px-3 py-2 text-[11px] font-medium text-emerald-200 hover:bg-emerald-900/45 disabled:opacity-40 cursor-pointer" title={!notificationsSupported ? 'هذا المتصفح لا يدعم إشعارات النظام' : undefined}>
               {notificationsEnabled ? <BellRing className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
               {notificationsEnabled ? 'التنبيهات مفعّلة' : 'تفعيل التنبيهات'}
             </button>
-            <button onClick={toggleCollapsed} aria-expanded={!collapsed} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950/60 px-3 py-2 text-[11px] font-medium text-slate-200 hover:bg-slate-800">
+            <button onClick={toggleCollapsed} aria-expanded={!collapsed} className="touch-btn inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950/60 px-3 py-2 text-[11px] font-medium text-slate-200 hover:bg-slate-800 cursor-pointer">
               {collapsed ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
               {collapsed ? 'توسيع القسم' : 'تصغير القسم'}
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2 px-4 pb-4 sm:px-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 px-4 pb-4 sm:px-5">
           {(['airing', 'upcoming', 'announced', 'hiatus', 'finished'] as const).map(key => (
-            <div key={key} className="flex min-w-[135px] flex-1 items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/55 px-3 py-2">
+            <div key={key} className="flex min-w-0 items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/55 px-3 py-2">
               <span style={{ color: TAB_META[key].color }}>{TAB_META[key].icon}</span>
               <div className="min-w-0">
                 <div className="truncate text-[10px] text-slate-400">{TAB_META[key].label}</div>

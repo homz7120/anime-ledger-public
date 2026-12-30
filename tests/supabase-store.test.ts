@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loginOrRegisterCloudAccount } from '../server/cloudAccounts';
 import { readLedgerStore, writeLedgerStore } from '../server/ledgerStore';
+import { readMangaStore, writeMangaStore } from '../server/mangaStore';
+import { readUserStateStore, writeUserStateStore } from '../server/userStateStore';
+import { readFollowedAuthorsWithMeta, writeFollowedAuthors } from '../server/authorNews';
 
 const priorEnv: Record<string, string | undefined> = {};
 
@@ -50,5 +53,53 @@ describe('configured Supabase upstream failures', () => {
       undefined,
       'login',
     )).rejects.toMatchObject({ status: 502, name: 'SupabaseUpstreamError' });
+  });
+
+  it('rejects manga ledger reads with SupabaseUpstreamError (502) instead of falling back to disk', async () => {
+    configureSupabase();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('temporarily unavailable', { status: 503 })));
+
+    await expect(readMangaStore('user-manga-read'))
+      .rejects.toMatchObject({ status: 502, name: 'SupabaseUpstreamError' });
+  });
+
+  it('rejects manga ledger writes with SupabaseUpstreamError (503) on network failure', async () => {
+    configureSupabase();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('connection reset')));
+
+    await expect(writeMangaStore([], undefined, 'user-manga-write'))
+      .rejects.toMatchObject({ status: 503, name: 'SupabaseUpstreamError' });
+  });
+
+  it('rejects user state reads with SupabaseUpstreamError (502) instead of falling back to disk', async () => {
+    configureSupabase();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('temporarily unavailable', { status: 503 })));
+
+    await expect(readUserStateStore('user-state-read'))
+      .rejects.toMatchObject({ status: 502, name: 'SupabaseUpstreamError' });
+  });
+
+  it('rejects user state writes with SupabaseUpstreamError (503) on network failure', async () => {
+    configureSupabase();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('connection reset')));
+
+    await expect(writeUserStateStore({}, undefined, 'user-state-write'))
+      .rejects.toMatchObject({ status: 503, name: 'SupabaseUpstreamError' });
+  });
+
+  it('rejects followed authors reads with SupabaseUpstreamError (502) instead of falling back to disk', async () => {
+    configureSupabase();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('temporarily unavailable', { status: 503 })));
+
+    await expect(readFollowedAuthorsWithMeta('user-authors-read'))
+      .rejects.toMatchObject({ status: 502, name: 'SupabaseUpstreamError' });
+  });
+
+  it('rejects followed authors writes with SupabaseUpstreamError (503) on network failure', async () => {
+    configureSupabase();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('connection reset')));
+
+    await expect(writeFollowedAuthors([], 'user-authors-write'))
+      .rejects.toMatchObject({ status: 503, name: 'SupabaseUpstreamError' });
   });
 });

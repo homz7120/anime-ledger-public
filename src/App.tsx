@@ -1,16 +1,21 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimeItem, AnimeCategory, AnimeStatus, JikanAnimeResult } from './types';
-import { CATEGORY_COLORS, getCategoryMeta, inferGenreCategory, STATUSES } from './data/constants';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimeItem, AnimeCategory, AnimeStatus, AppSectionTab, JikanAnimeResult } from './types';
+import { getCategoryMeta, inferGenreCategory, STATUSES } from './data/constants';
 import { useAnimeLedger } from './hooks/useAnimeLedger';
+import { useMangaLedger } from './hooks/useMangaLedger';
+import { useAuthorNews } from './hooks/useAuthorNews';
 import { useGoogleAuth } from './hooks/useGoogleAuth';
 import { useSeasonChecker } from './hooks/useSeasonChecker';
 import { useReleaseNotifications } from './hooks/useReleaseNotifications';
+import { useUserSyncState } from './hooks/useUserSyncState';
 import { normalizeSearchText } from './lib/animeList';
 import { searchJikanAnimeList } from './services/jikanApi';
 import {
   buildStremioDiffFingerprint,
   buildStremioSyncDiff,
   fetchStremioWatched,
+  mergeIgnoredStremioStore,
+  pruneStremioDiffAgainstLedger,
   resolveNewAnimeFromStremio,
   StremioNewAnimeProposal,
   StremioSyncDiff,
@@ -24,6 +29,9 @@ import { PeakSection } from './components/PeakSection';
 import { ControlsSection } from './components/ControlsSection';
 import { AnimeCard } from './components/AnimeCard';
 import { AddAnimeModal } from './components/AddAnimeModal';
+import { AddMangaModal } from './components/AddMangaModal';
+import { MangaSection } from './components/MangaSection';
+import { AuthorNewsSection } from './components/AuthorNewsSection';
 import { QuickWatchModal } from './components/QuickWatchModal';
 import {
   STREMIO_AUTH_KEY_STORAGE,
@@ -34,23 +42,88 @@ import { SmartChatWidget } from './components/SmartChatWidget';
 import { OnlineSearchResults } from './components/OnlineSearchResults';
 import { BackupSyncSection } from './components/BackupSyncSection';
 import { PublicAuthGate } from './components/PublicAuthGate';
-import { Loader2, Sparkles } from 'lucide-react';
+import { ArrowUp, BookOpen, Film, Loader2, Newspaper, Pin, Plus, RotateCcw, Sparkles, Tv } from 'lucide-react';
 
 export default function App() {
   const authToastRef = useRef<(msg: string) => void>(() => {});
   const onAuthToast = useCallback((msg: string) => authToastRef.current(msg), []);
   const googleAuth = useGoogleAuth(onAuthToast);
-  const ledger = useAnimeLedger(googleAuth.user?.sub ?? null);
+  const authUserId = googleAuth.user?.sub ?? null;
+  const authReady = !googleAuth.loading && Boolean(authUserId);
+  const userSyncState = useUserSyncState(authUserId, authReady);
+  const ledger = useAnimeLedger(authUserId, {
+    onDeletedAdded: userSyncState.addDeletedTitles,
+    onDeletedRemoved: userSyncState.removeDeletedTitles,
+    onDeletedCleared: userSyncState.clearDeletedTitles,
+  });
   const { animeList, toastMessage } = ledger;
   authToastRef.current = ledger.showToast;
-  const seasons = useSeasonChecker(ledger.listRef, ledger.applySeasonResult, ledger.showToast);
+  const mangaLedger = useMangaLedger(authUserId, ledger.showToast, { authReady });
+  const authorNews = useAuthorNews(authUserId, ledger.showToast, { authReady });
+  const seasons = useSeasonChecker(
+    ledger.listRef,
+    ledger.applySeasonResult,
+    ledger.showToast,
+    userSyncState.state.lastSeasonCheckAt,
+    userSyncState.setLastSeasonCheckAt
+  );
   const notifications = useReleaseNotifications(animeList, ledger.showToast);
 
+  const [activeSection, setActiveSectionState] = useState<AppSectionTab>(
+    () => userSyncState.state.preferences.activeSection ?? 'anime'
+  );
+  const sectionTouchedRef = useRef(false);
+  const appliedInitialSectionRef = useRef(false);
+  useEffect(() => {
+    if (!authReady) {
+      sectionTouchedRef.current = false;
+      appliedInitialSectionRef.current = false;
+      setActiveSectionState('anime');
+      return;
+    }
+    if (!userSyncState.hydrated || sectionTouchedRef.current || appliedInitialSectionRef.current) return;
+    appliedInitialSectionRef.current = true;
+    const savedSection = userSyncState.state.preferences.activeSection;
+    if (savedSection) setActiveSectionState(savedSection);
+  }, [authReady, userSyncState.hydrated, userSyncState.state.preferences.activeSection]);
+
+  const setActiveSection = useCallback((next: AppSectionTab) => {
+    sectionTouchedRef.current = true;
+    setActiveSectionState(next);
+    userSyncState.updatePreferences({ activeSection: next });
+  }, [userSyncState]);
+
+  const viewMode = userSyncState.state.preferences.viewMode ?? 'cards';
+  const setViewMode = (next: 'cards' | 'compact') => userSyncState.updatePreferences({ viewMode: next });
+  const sortBy = userSyncState.state.preferences.sortBy ?? 'default';
+  const setSortBy = (next: 'default' | 'rating' | 'episodes' | 'name') =>
+    userSyncState.updatePreferences({ sortBy: next });
+  const pinnedAnimeSet = useMemo(
+    () => new Set(userSyncState.state.pinnedAnimeIds),
+    [userSyncState.state.pinnedAnimeIds]
+  );
+
+  const overallSyncStatus = useMemo(() => {
+    const statuses = [ledger.syncStatus, mangaLedger.syncStatus, userSyncState.syncStatus];
+    if (statuses.includes('saving')) return 'saving' as const;
+    if (statuses.includes('offline')) return 'offline' as const;
+    if (statuses.every(s => s === 'saved')) return 'saved' as const;
+    return 'idle' as const;
+  }, [ledger.syncStatus, mangaLedger.syncStatus, userSyncState.syncStatus]);
+
+  const overallLastSyncedAt = useMemo(
+    () =>
+      [ledger.lastSyncedAt, mangaLedger.lastSyncedAt, userSyncState.lastSyncedAt]
+        .filter((t): t is string => Boolean(t))
+        .sort()
+        .pop() ?? null,
+    [ledger.lastSyncedAt, mangaLedger.lastSyncedAt, userSyncState.lastSyncedAt]
+  );
+
+  const [isAddMangaModalOpen, setIsAddMangaModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<AnimeCategory | 'all'>('all');
   const [selectedStatus, setSelectedStatus] = useState<AnimeStatus | 'all'>('all');
-  const [sortBy, setSortBy] = useState<'default' | 'rating' | 'episodes' | 'name'>('default');
-  const [viewMode, setViewMode] = useState<'cards' | 'compact'>('cards');
   const [isQuickWatchOpen, setIsQuickWatchOpen] = useState(false);
   const [isStremioModalOpen, setIsStremioModalOpen] = useState(false);
   const [stremioDiff, setStremioDiff] = useState<StremioSyncDiff | null>(null);
@@ -59,9 +132,90 @@ export default function App() {
   const [onlineSearchResults, setOnlineSearchResults] = useState<JikanAnimeResult[]>([]);
   const [onlineSearchLoading, setOnlineSearchLoading] = useState(false);
   const [onlineSearchError, setOnlineSearchError] = useState<string | null>(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
 
-  // فحص تلقائي لمرة واحدة عند وجود جلسة Stremio نشطة، ويفتح لوحة المعاينة (Review Canvas) مرة واحدة فقط عند وجود تعديلات جديدة غير متجاهلة
+  const animeSearchRef = useRef<HTMLInputElement | null>(null);
+  const mangaSearchRef = useRef<HTMLInputElement | null>(null);
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
+  const autoStremioCheckedForRef = useRef<string | null>(null);
+  const isStremioModalOpenRef = useRef(isStremioModalOpen);
+  isStremioModalOpenRef.current = isStremioModalOpen;
+
   useEffect(() => {
+    const onScroll = () => {
+      setShowScrollTop(window.scrollY > 480);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    const isAnyModalOpen = isQuickWatchOpen || isStremioModalOpen || isAddModalOpen || isAddMangaModalOpen;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!authReady) return;
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target != null &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (isAnyModalOpen) return;
+        e.preventDefault();
+        if (activeSection === 'manga') {
+          mangaSearchRef.current?.focus();
+          mangaSearchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else {
+          if (activeSection !== 'anime') setActiveSection('anime');
+          requestAnimationFrame(() => {
+            animeSearchRef.current?.focus();
+            animeSearchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          });
+        }
+        return;
+      }
+
+      if (e.key === '/' && !isEditable && !isAnyModalOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (activeSection === 'manga') {
+          e.preventDefault();
+          mangaSearchRef.current?.focus();
+          mangaSearchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } else if (activeSection === 'anime') {
+          e.preventDefault();
+          animeSearchRef.current?.focus();
+          animeSearchRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !isAnyModalOpen) {
+        if (e.key === '1') {
+          e.preventDefault();
+          setActiveSection('anime');
+        } else if (e.key === '2') {
+          e.preventDefault();
+          setActiveSection('manga');
+        } else if (e.key === '3') {
+          e.preventDefault();
+          setActiveSection('authors');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [authReady, activeSection, isQuickWatchOpen, isStremioModalOpen, isAddModalOpen, isAddMangaModalOpen, setActiveSection]);
+
+  // فحص تلقائي لمرة واحدة بعد اكتمال المصادقة ومزامنة السجل والحالة السحابية، ويفتح لوحة المعاينة عند وجود تعديلات جديدة غير متجاهلة
+  useEffect(() => {
+    if (!authReady || !ledger.hydrated || !userSyncState.hydrated) return;
+    const sessionScope = authUserId ?? 'anon';
+    if (autoStremioCheckedForRef.current === sessionScope) return;
+    autoStremioCheckedForRef.current = sessionScope;
+
     let cancelled = false;
     let savedKey = '';
     try {
@@ -92,17 +246,25 @@ export default function App() {
           };
         }
 
+        const latestUserState = userSyncState.stateRef.current;
+        finalDiff = pruneStremioDiffAgainstLedger(
+          finalDiff,
+          ledger.listRef.current,
+          latestUserState.stremioIgnored
+        );
         setStremioDiff(finalDiff);
         const totalPending = finalDiff.proposals.length + finalDiff.newAnimeProposals.length;
         if (totalPending > 0) {
           const fp = buildStremioDiffFingerprint(finalDiff);
-          let lastDismissed = '';
+          let localDismissed = '';
           try {
-            lastDismissed = localStorage.getItem(STREMIO_DISMISSED_FP_STORAGE) || sessionStorage.getItem(STREMIO_DISMISSED_FP_STORAGE) || '';
+            localDismissed = localStorage.getItem(STREMIO_DISMISSED_FP_STORAGE) || sessionStorage.getItem(STREMIO_DISMISSED_FP_STORAGE) || '';
           } catch {
             // ignore
           }
-          if (fp !== lastDismissed) {
+          const cloudDismissedFp = latestUserState.stremioDismissedFingerprint || '';
+          const isDismissed = fp === cloudDismissedFp || fp === localDismissed;
+          if (!isDismissed && !isStremioModalOpenRef.current) {
             setIsStremioModalOpen(true);
           }
         }
@@ -114,7 +276,22 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [ledger.listRef]);
+  }, [authReady, authUserId, ledger.hydrated, userSyncState.hydrated, ledger.listRef, userSyncState.stateRef]);
+
+  // تقليص الاقتراحات العالقة تلقائياً عند تحديث السجل أو قائمة التجاهل من جهاز آخر دون إعادة فتح النافذة
+  useEffect(() => {
+    setStremioDiff(prev => {
+      if (!prev) return prev;
+      const pruned = pruneStremioDiffAgainstLedger(prev, animeList, userSyncState.state.stremioIgnored);
+      if (
+        pruned.proposals.length === prev.proposals.length &&
+        pruned.newAnimeProposals.length === prev.newAnimeProposals.length
+      ) {
+        return prev;
+      }
+      return pruned;
+    });
+  }, [animeList, userSyncState.state.stremioIgnored]);
 
   const handleApplyStremioProposals = async (
     updates: StremioSyncProposal[],
@@ -151,6 +328,21 @@ export default function App() {
       });
       if (created?.id) addedIds.push(created.id);
     }
+
+    if (stremioDiff) {
+      const fp = buildStremioDiffFingerprint(stremioDiff);
+      if (fp && fp !== '|') {
+        try {
+          localStorage.setItem(STREMIO_DISMISSED_FP_STORAGE, fp);
+        } catch {
+          // ignore storage errors
+        }
+        userSyncState.setStremioDismissedFingerprint(fp);
+      }
+    }
+
+    ledger.flushNow();
+    await userSyncState.flushNow();
 
     // فحص المواسم تلقائياً للأنميات الجديدة المضافة
     if (addedIds.length > 0) void seasons.checkIds(addedIds, { silent: true });
@@ -271,8 +463,8 @@ export default function App() {
       }
 
       // 3. Search query: normalized Arabic/English titles, synopsis, IDs, status and category.
-      if (searchQuery.trim()) {
-        const q = normalizeSearchText(searchQuery);
+      if (deferredSearchQuery.trim()) {
+        const q = normalizeSearchText(deferredSearchQuery);
         if (!q) return true;
         const fields = [
           anime.name,
@@ -290,48 +482,68 @@ export default function App() {
       }
       return true;
     });
-  }, [animeList, selectedCategory, selectedStatus, searchQuery]);
+  }, [animeList, selectedCategory, selectedStatus, deferredSearchQuery]);
 
-  // Group dynamically by ALL anime genres present in filteredAnime
-  const groupedCategories: Record<string, AnimeItem[]> = {};
-  const pushToGroup = (cat: string, item: AnimeItem) => {
-    if (!groupedCategories[cat]) groupedCategories[cat] = [];
-    groupedCategories[cat].push(item);
-  };
+  // Group dynamically by ALL anime genres present in filteredAnime (pinned items stay on top)
+  const groupedCategories = useMemo(() => {
+    const groups: Record<string, AnimeItem[]> = {};
+    const pushToGroup = (cat: string, item: AnimeItem) => {
+      if (!groups[cat]) groups[cat] = [];
+      groups[cat].push(item);
+    };
 
-  filteredAnime.forEach(anime => {
-    const isPlanToWatch = anime.status === 'watchlater' || anime.status === 'upcoming' || anime.category === 'watchlater';
-    const primaryCat = anime.category || 'misc';
+    filteredAnime.forEach(anime => {
+      const isPlanToWatch = anime.status === 'watchlater' || anime.status === 'upcoming' || anime.category === 'watchlater';
+      const primaryCat = anime.category || 'misc';
 
-    if (selectedCategory === 'all') {
-      if (primaryCat !== 'watchlater') {
-        pushToGroup(primaryCat, anime);
-      }
-      if (isPlanToWatch) {
+      if (selectedCategory === 'all') {
+        if (primaryCat !== 'watchlater') {
+          pushToGroup(primaryCat, anime);
+        }
+        if (isPlanToWatch) {
+          pushToGroup('watchlater', anime);
+        }
+      } else if (selectedCategory === 'watchlater') {
         pushToGroup('watchlater', anime);
+      } else {
+        pushToGroup(selectedCategory, anime);
       }
-    } else if (selectedCategory === 'watchlater') {
-      pushToGroup('watchlater', anime);
-    } else {
-      pushToGroup(selectedCategory, anime);
-    }
-  });
+    });
 
-  // Sort inside categories if specified
-  for (const catKey in groupedCategories) {
-    const list = groupedCategories[catKey];
-    if (sortBy === 'rating') {
-      list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
-    } else if (sortBy === 'episodes') {
-      list.sort((a, b) => b.episodes - a.episodes);
-    } else if (sortBy === 'name') {
-      list.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    for (const catKey in groups) {
+      const list = groups[catKey];
+      if (sortBy === 'rating') {
+        list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+      } else if (sortBy === 'episodes') {
+        list.sort((a, b) => b.episodes - a.episodes);
+      } else if (sortBy === 'name') {
+        list.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+      }
+      if (pinnedAnimeSet.size > 0) {
+        list.sort((a, b) => Number(pinnedAnimeSet.has(b.id)) - Number(pinnedAnimeSet.has(a.id)));
+      }
     }
-  }
+    return groups;
+  }, [filteredAnime, selectedCategory, sortBy, pinnedAnimeSet]);
 
-  const activeDoneCount = animeList.filter(a => a.status === 'done').length;
-  const activeTotalCount = animeList.filter(a => a.status !== 'watchlater').length;
-  const globalPercent = activeTotalCount > 0 ? Math.round((activeDoneCount / activeTotalCount) * 100) : 0;
+  const { activeDoneCount, activeTotalCount, globalPercent } = useMemo(() => {
+    const done = animeList.filter(a => a.status === 'done').length;
+    const total = animeList.filter(a => a.status !== 'watchlater').length;
+    return {
+      activeDoneCount: done,
+      activeTotalCount: total,
+      globalPercent: total > 0 ? Math.round((done / total) * 100) : 0,
+    };
+  }, [animeList]);
+
+  const stremioPendingCount = (stremioDiff?.proposals.length ?? 0) + (stremioDiff?.newAnimeProposals.length ?? 0);
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setSelectedCategory('all');
+    setSelectedStatus('all');
+    setSortBy('default');
+  };
 
   if (googleAuth.loading) {
     return (
@@ -347,231 +559,353 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans pb-24 dir-rtl selection:bg-purple-600 selection:text-white">
+    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-20 dir-rtl selection:bg-purple-600 selection:text-white">
       {/* Toast Banner */}
       {toastMessage && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-purple-950/90 border border-purple-500/50 text-slate-100 text-xs sm:text-sm px-4 py-2.5 rounded-full shadow-2xl backdrop-blur-md flex items-center gap-2 animate-bounce">
-          <Sparkles className="w-4 h-4 text-emerald-400" />
-          <span>{toastMessage}</span>
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-16 sm:top-[72px] left-1/2 -translate-x-1/2 z-50 max-w-[92vw] bg-purple-950/95 border border-purple-500/50 text-slate-100 text-xs sm:text-sm px-4 py-2.5 rounded-full shadow-2xl backdrop-blur-md flex items-center gap-2 animate-fadeIn"
+        >
+          <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span className="truncate">{toastMessage}</span>
         </div>
       )}
 
-      {/* Main Header */}
+      {/* Main Header (Unified Sticky Navbar + Anime Hero Stats) */}
       <Header
         animeList={animeList}
+        activeSection={activeSection}
+        onSelectSection={setActiveSection}
+        mangaCount={mangaLedger.mangaList.length}
+        authorsCount={authorNews.authors.length}
+        stremioPendingCount={stremioPendingCount}
+        onOpenStremioSync={() => setIsStremioModalOpen(true)}
         onOpenAddModal={() => setIsAddModalOpen(true)}
+        onOpenAddMangaModal={() => setIsAddMangaModalOpen(true)}
         onResetData={ledger.resetData}
         googleAuth={googleAuth}
       />
 
-      {/* Analytics Breakdown */}
-      <AnalyticsSection animeList={animeList} />
+      {activeSection === 'authors' ? (
+        <AuthorNewsSection
+          authors={authorNews.authors}
+          newsItems={authorNews.newsItems}
+          mangaList={mangaLedger.mangaList}
+          loading={authorNews.loading}
+          error={authorNews.error}
+          cachedAt={authorNews.cachedAt}
+          fromCache={authorNews.fromCache}
+          onFollowAuthor={authorNews.followAuthor}
+          onUnfollowAuthor={authorNews.unfollowAuthor}
+          onRefreshNews={authorNews.refreshNews}
+          isAuthorFollowed={authorNews.isAuthorFollowed}
+        />
+      ) : activeSection === 'manga' ? (
+        <div className="pt-4 sm:pt-5 space-y-5">
+          <BackupSyncSection
+            animeList={animeList}
+            onImport={ledger.mergeBackup}
+            mangaList={mangaLedger.mangaList}
+            onImportManga={mangaLedger.mergeMangaBackup}
+            followedAuthors={authorNews.authors}
+            onImportAuthors={authorNews.mergeAuthorsBackup}
+            userState={userSyncState.state}
+            onImportUserState={userSyncState.mergeImportedState}
+            syncStatus={overallSyncStatus}
+            lastSyncedAt={overallLastSyncedAt}
+          />
+          <MangaSection
+            mangaList={mangaLedger.mangaList}
+            onAddManga={mangaLedger.addManga}
+            onUpdateChapter={mangaLedger.updateChapter}
+            onUpdateStatus={mangaLedger.updateStatus}
+            onUpdateRating={mangaLedger.updateRating}
+            onDeleteManga={mangaLedger.deleteManga}
+            onOpenAddModal={() => setIsAddMangaModalOpen(true)}
+            onFollowAuthor={authorNews.followMangaAuthor}
+            isAuthorFollowed={authorNews.isAuthorFollowed}
+            viewMode={userSyncState.state.preferences.mangaViewMode ?? 'cards'}
+            onViewModeChange={mode => userSyncState.updatePreferences({ mangaViewMode: mode })}
+            sortBy={userSyncState.state.preferences.mangaSortBy ?? 'default'}
+            onSortChange={sort => userSyncState.updatePreferences({ mangaSortBy: sort })}
+            pinnedMangaIds={userSyncState.state.pinnedMangaIds}
+            onTogglePinManga={userSyncState.togglePinManga}
+            searchInputRef={mangaSearchRef}
+          />
+        </div>
+      ) : (
+        <>
+          {/* Analytics Breakdown */}
+          <AnalyticsSection animeList={animeList} />
 
-      <BackupSyncSection
-        animeList={animeList}
-        onImport={ledger.mergeBackup}
-        syncStatus={ledger.syncStatus}
-        lastSyncedAt={ledger.lastSyncedAt}
-      />
+          <BackupSyncSection
+            animeList={animeList}
+            onImport={ledger.mergeBackup}
+            mangaList={mangaLedger.mangaList}
+            onImportManga={mangaLedger.mergeMangaBackup}
+            followedAuthors={authorNews.authors}
+            onImportAuthors={authorNews.mergeAuthorsBackup}
+            userState={userSyncState.state}
+            onImportUserState={userSyncState.mergeImportedState}
+            syncStatus={overallSyncStatus}
+            lastSyncedAt={overallLastSyncedAt}
+          />
 
-      <MediaTrackingSection
-        animeList={animeList}
-        progress={seasons.progress}
-        lastCheckedAt={seasons.lastCheckedAt}
-        onCheckAll={seasons.checkAll}
-        onCheckQuick={seasons.checkQuick}
-        onCancel={seasons.cancel}
-        notificationsEnabled={notifications.enabled}
-        notificationsSupported={notifications.supported}
-        onEnableNotifications={notifications.enable}
-        onSaveSeasonProgress={ledger.updateSeasonProgress}
-      />
+          <MediaTrackingSection
+            animeList={animeList}
+            progress={seasons.progress}
+            lastCheckedAt={seasons.lastCheckedAt}
+            onCheckAll={seasons.checkAll}
+            onCheckQuick={seasons.checkQuick}
+            onCancel={seasons.cancel}
+            notificationsEnabled={notifications.enabled}
+            notificationsSupported={notifications.supported}
+            onEnableNotifications={notifications.enable}
+            onSaveSeasonProgress={ledger.updateSeasonProgress}
+            collapsed={userSyncState.state.preferences.trackingCollapsed}
+            onToggleCollapsed={next => userSyncState.updatePreferences({ trackingCollapsed: next })}
+          />
 
-      {/* Filter & Sort Controls */}
-      <ControlsSection
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        selectedCategory={selectedCategory}
-        onSelectCategory={setSelectedCategory}
-        availableCategories={availableCategories}
-        selectedStatus={selectedStatus}
-        onSelectStatus={setSelectedStatus}
-        sortBy={sortBy}
-        onSortChange={setSortBy}
-        viewMode={viewMode}
-        onViewModeChange={setViewMode}
-        onOpenQuickWatch={() => setIsQuickWatchOpen(true)}
-        onOpenStremioSync={() => setIsStremioModalOpen(true)}
-        stremioPendingCount={(stremioDiff?.proposals.length ?? 0) + (stremioDiff?.newAnimeProposals.length ?? 0)}
-        onOpenAddModal={() => setIsAddModalOpen(true)}
-        onSearchOnline={handleOnlineSearch}
-        onlineSearching={onlineSearchLoading}
-      />
+          {/* Filter & Sort Controls */}
+          <ControlsSection
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            selectedCategory={selectedCategory}
+            onSelectCategory={setSelectedCategory}
+            availableCategories={availableCategories}
+            selectedStatus={selectedStatus}
+            onSelectStatus={setSelectedStatus}
+            sortBy={sortBy}
+            onSortChange={setSortBy}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
+            onOpenQuickWatch={() => setIsQuickWatchOpen(true)}
+            onOpenStremioSync={() => setIsStremioModalOpen(true)}
+            stremioPendingCount={stremioPendingCount}
+            onOpenAddModal={() => setIsAddModalOpen(true)}
+            onSearchOnline={handleOnlineSearch}
+            onlineSearching={onlineSearchLoading}
+            searchInputRef={animeSearchRef}
+            totalCount={animeList.length}
+            filteredCount={filteredAnime.length}
+            onResetFilters={handleResetFilters}
+          />
 
-      <OnlineSearchResults
-        query={onlineSearchQuery}
-        results={onlineSearchResults}
-        loading={onlineSearchLoading}
-        error={onlineSearchError}
-        onAdd={addOnlineResult}
-        onClose={() => {
-          setOnlineSearchQuery('');
-          setOnlineSearchResults([]);
-          setOnlineSearchError(null);
-        }}
-      />
+          <OnlineSearchResults
+            query={onlineSearchQuery}
+            results={onlineSearchResults}
+            loading={onlineSearchLoading}
+            error={onlineSearchError}
+            onAdd={addOnlineResult}
+            onClose={() => {
+              setOnlineSearchQuery('');
+              setOnlineSearchResults([]);
+              setOnlineSearchError(null);
+            }}
+          />
 
-      {/* Main Anime Cards Container */}
-      <main className="px-4 sm:px-8 py-6 max-w-7xl mx-auto space-y-8">
-        {animeList.length === 0 ? (
-          <div className="mx-auto max-w-2xl rounded-2xl border border-purple-500/25 bg-gradient-to-b from-slate-900/80 to-slate-950/90 p-8 text-center shadow-2xl space-y-4">
-            <div className="text-4xl">✨</div>
-            <h2 className="text-lg sm:text-xl font-bold text-slate-100">
-              مرحباً بك في السجل الشخصي للأنمي!
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-              سجلّك فارغ حالياً وجاهز للتجربة. كل أنمي تضيفه يُحفظ <strong>بشكل دائم على جهازك (localStorage)</strong> وليس للجلسة فقط، ويمكنك أيضاً تسجيل الدخول بحساب <strong>Google</strong> لحفظ بياناتك باسم حسابك.
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsAddModalOpen(true)}
-                className="rounded-xl bg-purple-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-purple-500 cursor-pointer shadow-lg shadow-purple-900/30"
-              >
-                + إضافة أول أنمي
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsStremioModalOpen(true)}
-                className="rounded-xl border border-indigo-500/40 bg-indigo-950/50 px-4 py-2.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-900/60 cursor-pointer"
-              >
-                📺 استيراد من Stremio
-              </button>
-            </div>
-            <p className="text-[11px] text-slate-500">
-              أو اكتب اسم أي أنمي في خانة البحث بالأعلى واضغط <strong>Enter</strong> للبحث المباشر عبر AniList API.
-            </p>
-          </div>
-        ) : filteredAnime.length === 0 ? (
-          <div className="text-center py-16 bg-slate-900/30 border border-slate-800 rounded-2xl p-8">
-            <div className="text-4xl mb-3">🔍</div>
-            <h3 className="text-lg font-bold text-slate-300">لم يتم العثور على أنميات تطابق شروط البحث</h3>
-            <p className="text-xs text-slate-500 mt-1">
-              جرب البحث عن كلمة أخرى، أو إضافة أنمي جديد، أو استبدال الفلاتر.
-            </p>
-          </div>
-        ) : (
-          (Object.entries(groupedCategories) as [string, AnimeItem[]][]).map(([catKey, list]) => {
-            if (list.length === 0) return null;
-            const catMeta = getCategoryMeta(catKey);
-
-            return (
-              <section key={catKey} className="space-y-3">
-                {/* Category Group Header */}
-                <div
-                  className="flex items-center justify-between pb-2 border-b"
-                  style={{ borderColor: `${catMeta.hex}40` }}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-lg" style={{ color: catMeta.hex }}>
-                      {catMeta.icon}
-                    </span>
-                    <h2 className="text-sm sm:text-base font-bold" style={{ color: catMeta.hex }}>
-                      {catMeta.label}
-                    </h2>
-                  </div>
-                  <span className="text-xs font-mono text-slate-500 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
-                    {list.length} أعمال
-                  </span>
+          {/* Main Anime Cards Container */}
+          <main className="app-container py-5 sm:py-6 space-y-8">
+            {animeList.length === 0 ? (
+              <div className="mx-auto max-w-2xl rounded-2xl border border-purple-500/25 bg-gradient-to-b from-slate-900/80 to-slate-950/90 p-6 sm:p-8 text-center shadow-2xl space-y-4">
+                <div className="text-4xl">✨</div>
+                <h2 className="text-lg sm:text-xl font-bold text-slate-100">
+                  مرحباً بك في السجل الشخصي للأنمي!
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                  سجلّك فارغ حالياً وجاهز للتجربة. كل أنمي تضيفه يُحفظ <strong>بشكل دائم على جهازك (localStorage)</strong> وليس للجلسة فقط، ويمكنك أيضاً تسجيل الدخول بحساب <strong>Google</strong> لحفظ بياناتك باسم حسابك.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsAddModalOpen(true)}
+                    className="touch-btn rounded-xl bg-purple-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-purple-500 cursor-pointer shadow-lg shadow-purple-900/30"
+                  >
+                    + إضافة أول أنمي
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsStremioModalOpen(true)}
+                    className="touch-btn rounded-xl border border-indigo-500/40 bg-indigo-950/50 px-4 py-2.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-900/60 cursor-pointer"
+                  >
+                    📺 استيراد من Stremio
+                  </button>
                 </div>
+                <p className="text-[11px] text-slate-500">
+                  أو اكتب اسم أي أنمي في خانة البحث بالأعلى واضغط <strong>Enter</strong> للبحث المباشر عبر AniList API.
+                </p>
+              </div>
+            ) : filteredAnime.length === 0 ? (
+              <div className="text-center py-14 sm:py-16 bg-slate-900/30 border border-slate-800 rounded-2xl p-6 sm:p-8 space-y-3">
+                <div className="text-4xl">🔍</div>
+                <h3 className="text-base sm:text-lg font-bold text-slate-300">لم يتم العثور على أنميات تطابق شروط البحث</h3>
+                <p className="text-xs text-slate-500">
+                  جرب البحث عن كلمة أخرى، أو إضافة أنمي جديد، أو استبدال الفلاتر.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="touch-btn inline-flex items-center gap-1.5 rounded-xl border border-purple-500/40 bg-purple-950/50 px-4 py-2 text-xs font-semibold text-purple-200 hover:bg-purple-900/60 cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>مسح الفلاتر والبحث</span>
+                </button>
+              </div>
+            ) : (
+              (Object.entries(groupedCategories) as [string, AnimeItem[]][]).map(([catKey, list]) => {
+                if (list.length === 0) return null;
+                const catMeta = getCategoryMeta(catKey);
 
-                {/* Cards Grid or Compact List */}
-                {viewMode === 'compact' ? (
-                  <div className="divide-y divide-slate-800/80 overflow-hidden rounded-xl border border-slate-800 bg-slate-900/50">
-                    {list.map((anime, animeIdx) => {
-                      const statusMeta = STATUSES[anime.status];
-                      return (
-                        <div
-                          key={`compact-${anime.id || animeIdx}-${anime.nameEn || anime.name}`}
-                          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-slate-800/40"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="truncate font-semibold text-slate-100">{anime.name}</span>
-                              {statusMeta && (
-                                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] ${statusMeta.color}`}>
-                                  {statusMeta.label}
+                return (
+                  <section key={catKey} className="space-y-3">
+                    {/* Category Group Header */}
+                    <div
+                      className="flex items-center justify-between pb-2 border-b"
+                      style={{ borderColor: `${catMeta.hex}40` }}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-lg" style={{ color: catMeta.hex }}>
+                          {catMeta.icon}
+                        </span>
+                        <h2 className="text-sm sm:text-base font-bold" style={{ color: catMeta.hex }}>
+                          {catMeta.label}
+                        </h2>
+                      </div>
+                      <span className="text-xs font-mono tabular-nums text-slate-500 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
+                        {list.length} أعمال
+                      </span>
+                    </div>
+
+                    {/* Cards Grid or Compact List */}
+                    {viewMode === 'compact' ? (
+                      <div className="divide-y divide-slate-800/80 overflow-hidden rounded-xl border border-slate-800 bg-slate-900/50">
+                        {list.map((anime, animeIdx) => {
+                          const statusMeta = STATUSES[anime.status];
+                          const isPinned = pinnedAnimeSet.has(anime.id);
+                          return (
+                            <div
+                              key={`compact-${anime.id || animeIdx}-${anime.nameEn || anime.name}`}
+                              className="card-cv flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs hover:bg-slate-800/40"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="truncate font-semibold text-slate-100">{anime.name}</span>
+                                  {statusMeta && (
+                                    <span
+                                      className="shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium"
+                                      style={{
+                                        color: statusMeta.color,
+                                        backgroundColor: `${statusMeta.color}20`,
+                                        borderColor: `${statusMeta.color}40`,
+                                      }}
+                                    >
+                                      {statusMeta.label}
+                                    </span>
+                                  )}
+                                </div>
+                                {anime.nameEn && anime.nameEn !== anime.name && (
+                                  <div className="truncate text-[10px] text-slate-500">{anime.nameEn}</div>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => userSyncState.togglePinAnime(anime.id)}
+                                  title={isPinned ? 'إلغاء التثبيت' : 'تثبيت في الأعلى'}
+                                  aria-label={isPinned ? 'إلغاء التثبيت' : 'تثبيت'}
+                                  className={`touch-btn inline-flex items-center justify-center rounded-lg border p-1.5 cursor-pointer ${
+                                    isPinned
+                                      ? 'border-amber-500/50 bg-amber-950/50 text-amber-300'
+                                      : 'border-slate-800 bg-slate-950 text-slate-500 hover:text-amber-200'
+                                  }`}
+                                >
+                                  <Pin className={`h-3.5 w-3.5 ${isPinned ? 'fill-amber-400' : ''}`} />
+                                </button>
+                                {anime.rating != null && (
+                                  <span className="text-[11px] font-semibold text-amber-300 tabular-nums">★ {anime.rating}</span>
+                                )}
+                                <span className="min-w-[54px] text-center font-mono tabular-nums text-[11px] text-slate-300">
+                                  {anime.watchedEps}/{anime.episodes || '؟'}
                                 </span>
-                              )}
+                                <button
+                                  type="button"
+                                  onClick={() => ledger.updateEpisode(anime.id, Math.max(0, (anime.watchedEps || 0) - 1))}
+                                  className="touch-btn inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:bg-slate-800 cursor-pointer tabular-nums"
+                                  title="إنقاص حلقة"
+                                  aria-label="إنقاص حلقة"
+                                >
+                                  -1
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => ledger.updateEpisode(anime.id, (anime.watchedEps || 0) + 1)}
+                                  className="touch-btn inline-flex items-center justify-center rounded-lg bg-purple-600/85 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-purple-500 cursor-pointer tabular-nums"
+                                  title="زيادة حلقة"
+                                  aria-label="زيادة حلقة"
+                                >
+                                  +1
+                                </button>
+                              </div>
                             </div>
-                            {anime.nameEn && anime.nameEn !== anime.name && (
-                              <div className="truncate text-[10px] text-slate-500">{anime.nameEn}</div>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2">
-                            {anime.rating != null && (
-                              <span className="text-[11px] font-semibold text-amber-300">★ {anime.rating}</span>
-                            )}
-                            <span className="min-w-[54px] text-center font-mono text-[11px] text-slate-300">
-                              {anime.watchedEps}/{anime.episodes || '؟'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => ledger.updateEpisode(anime.id, Math.max(0, (anime.watchedEps || 0) - 1))}
-                              className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-800 cursor-pointer"
-                              title="إنقاص حلقة"
-                            >
-                              -
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => ledger.updateEpisode(anime.id, (anime.watchedEps || 0) + 1)}
-                              className="rounded bg-purple-600/80 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-purple-500 cursor-pointer"
-                              title="زيادة حلقة"
-                            >
-                              +1
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {list.map((anime, animeIdx) => (
-                      <AnimeCard
-                        key={`anime-${anime.id || animeIdx}-${anime.nameEn || anime.name}`}
-                        anime={anime}
-                        onUpdateEpisode={ledger.updateEpisode}
-                        onUpdateStatus={ledger.updateStatus}
-                        onUpdateRating={ledger.updateRating}
-                        onDeleteAnime={ledger.deleteAnime}
-                        onCheckSeason={anime.category === 'secret' ? undefined : seasons.checkOne}
-                        onSaveSeasonProgress={ledger.updateSeasonProgress}
-                        isCheckingSeason={seasons.progress.running && seasons.progress.singleId === anime.id}
-                      />
-                    ))}
-                  </div>
-                )}
-              </section>
-            );
-          })
-        )}
-      </main>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 min-[1720px]:grid-cols-4 gap-3 sm:gap-4">
+                        {list.map((anime, animeIdx) => (
+                          <AnimeCard
+                            key={`anime-${anime.id || animeIdx}-${anime.nameEn || anime.name}`}
+                            anime={anime}
+                            onUpdateEpisode={ledger.updateEpisode}
+                            onUpdateStatus={ledger.updateStatus}
+                            onUpdateRating={ledger.updateRating}
+                            onDeleteAnime={ledger.deleteAnime}
+                            onCheckSeason={anime.category === 'secret' ? undefined : seasons.checkOne}
+                            onSaveSeasonProgress={ledger.updateSeasonProgress}
+                            isCheckingSeason={seasons.progress.running && seasons.progress.singleId === anime.id}
+                            isPinned={pinnedAnimeSet.has(anime.id)}
+                            onTogglePin={userSyncState.togglePinAnime}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                );
+              })
+            )}
+          </main>
 
-      {/* Peak Masterpieces List */}
-      <PeakSection animeList={animeList} />
+          {/* Peak Masterpieces List */}
+          <PeakSection animeList={animeList} />
+        </>
+      )}
+
+      {/* Scroll To Top Floating Button */}
+      {showScrollTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="العودة للأعلى"
+          title="العودة للأعلى"
+          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 md:bottom-14 md:right-5 z-40 h-11 w-11 rounded-full border border-purple-500/40 bg-slate-900/90 text-purple-200 shadow-xl backdrop-blur-md flex items-center justify-center hover:bg-purple-900/70 hover:text-white active:scale-95 transition-all cursor-pointer animate-fadeIn"
+        >
+          <ArrowUp className="h-4 w-4" />
+        </button>
+      )}
 
       {/* Smart Arabic Assistant Widget */}
       <SmartChatWidget
         animeList={animeList}
-        authUserId={googleAuth.user?.sub ?? null}
+        authUserId={authUserId}
         serverGeminiConfigured={googleAuth.serverGeminiConfigured}
         onAddAnime={ledger.addAnime}
         onAddMultipleAnime={ledger.addMultipleAnime}
         onUpdateProgress={ledger.updateProgress}
         onUpdateCategory={ledger.updateCategory}
         onDeleteAnimeByName={ledger.deleteByName}
+        aiProvider={userSyncState.state.preferences.aiProvider}
+        onAiProviderChange={provider => userSyncState.updatePreferences({ aiProvider: provider })}
       />
 
       {/* Quick Watch Picker Modal */}
@@ -590,6 +924,12 @@ export default function App() {
         onApplyProposals={handleApplyStremioProposals}
         initialDiff={stremioDiff}
         onDiffUpdated={setStremioDiff}
+        stremioIgnored={userSyncState.state.stremioIgnored}
+        onIgnoreProposals={(updates, newAnimes) =>
+          userSyncState.updateStremioIgnored(prev => mergeIgnoredStremioStore(prev, updates, newAnimes))
+        }
+        onClearIgnored={userSyncState.resetStremioIgnored}
+        onDismissFingerprint={userSyncState.setStremioDismissedFingerprint}
       />
 
       {/* Add Anime Modal */}
@@ -599,9 +939,79 @@ export default function App() {
         onAddAnime={ledger.addAnime}
       />
 
-      {/* Persistent Footer */}
-      <footer className="fixed bottom-0 left-0 right-0 z-30 bg-slate-950/90 border-t border-purple-900/20 py-3 px-4 text-center text-slate-400 text-xs font-mono backdrop-blur-md">
-        السجل الشامل V15 — {activeDoneCount}/{activeTotalCount} مكتمل ({globalPercent}%) • مدعوم بـ Jikan و AniList و Kitsu والمساعد الذكي
+      {/* Add Manga Modal */}
+      <AddMangaModal
+        isOpen={isAddMangaModalOpen}
+        onClose={() => setIsAddMangaModalOpen(false)}
+        onAddManga={mangaLedger.addManga}
+      />
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="التنقل السريع"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-purple-900/35 bg-slate-950/95 backdrop-blur-lg safe-pb"
+      >
+        <div className="grid grid-cols-5 items-stretch">
+          <button
+            type="button"
+            onClick={() => setActiveSection('anime')}
+            className={`min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
+              activeSection === 'anime' ? 'text-purple-300 bg-purple-950/35' : 'text-slate-400'
+            }`}
+          >
+            <Film className="h-4 w-4" />
+            <span>الأنمي</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSection('manga')}
+            className={`min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
+              activeSection === 'manga' ? 'text-purple-300 bg-purple-950/35' : 'text-slate-400'
+            }`}
+          >
+            <BookOpen className="h-4 w-4" />
+            <span>المانجا</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSection('authors')}
+            className={`min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
+              activeSection === 'authors' ? 'text-purple-300 bg-purple-950/35' : 'text-slate-400'
+            }`}
+          >
+            <Newspaper className="h-4 w-4" />
+            <span>الكتّاب</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsStremioModalOpen(true)}
+            className="relative min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-indigo-300 transition-colors hover:bg-indigo-950/30 cursor-pointer"
+          >
+            <Tv className="h-4 w-4" />
+            <span>Stremio</span>
+            {stremioPendingCount > 0 && (
+              <span className="absolute top-1.5 right-3 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-[9px] font-extrabold text-slate-950 flex items-center justify-center tabular-nums">
+                {stremioPendingCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (activeSection === 'manga') setIsAddMangaModalOpen(true);
+              else setIsAddModalOpen(true);
+            }}
+            className="min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-emerald-300 transition-colors hover:bg-emerald-950/25 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            <span>إضافة</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Persistent Desktop Footer */}
+      <footer className="hidden md:block fixed bottom-0 left-0 right-0 z-30 bg-slate-950/90 border-t border-purple-900/20 py-2.5 px-4 text-center text-slate-400 text-xs font-mono tabular-nums backdrop-blur-md">
+        السجل الشامل V15 — {activeDoneCount}/{activeTotalCount} مكتمل ({globalPercent}%) • مدعوم بـ Jikan و AniList و Kitsu والمساعد الذكي • <kbd className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300">/</kbd> للبحث السريع
       </footer>
     </div>
   );

@@ -1,7 +1,21 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { AnimeCategory, AnimeStatus } from '../types';
 import { getCategoryMeta, STATUSES } from '../data/constants';
-import { Search, Filter, SortAsc, Plus, Globe, Loader2, Dices, LayoutGrid, List, Tv } from 'lucide-react';
+import {
+  Search,
+  Filter,
+  SortAsc,
+  Plus,
+  Globe,
+  Loader2,
+  Dices,
+  LayoutGrid,
+  List,
+  Tv,
+  SlidersHorizontal,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 
 interface ControlsSectionProps {
   searchQuery: string;
@@ -21,6 +35,10 @@ interface ControlsSectionProps {
   onOpenAddModal: () => void;
   onSearchOnline: () => void;
   onlineSearching: boolean;
+  searchInputRef?: React.RefObject<HTMLInputElement | null>;
+  totalCount?: number;
+  filteredCount?: number;
+  onResetFilters?: () => void;
 }
 
 export const ControlsSection: React.FC<ControlsSectionProps> = ({
@@ -41,42 +59,101 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
   onOpenAddModal,
   onSearchOnline,
   onlineSearching,
+  searchInputRef,
+  totalCount,
+  filteredCount,
+  onResetFilters,
 }) => {
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  const activeFilterCount =
+    (selectedCategory !== 'all' ? 1 : 0) + (selectedStatus !== 'all' ? 1 : 0);
+  const hasAnyActiveFilter =
+    activeFilterCount > 0 || searchQuery.trim().length > 0 || sortBy !== 'default';
+
+  const handleReset = () => {
+    if (onResetFilters) {
+      onResetFilters();
+    } else {
+      onSearchChange('');
+      onSelectCategory('all');
+      onSelectStatus('all');
+      onSortChange('default');
+    }
+  };
+
   return (
-    <section className="px-4 sm:px-8 py-5 border-y border-purple-900/10 bg-slate-950/40">
-      <div className="max-w-7xl mx-auto space-y-4">
-        {/* Search & Main Actions */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={e => onSearchChange(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter' && searchQuery.trim() && !onlineSearching) {
-                  e.preventDefault();
-                  onSearchOnline();
-                }
-              }}
-              placeholder="بحث عن أنمي بالعربية أو الإنجليزية (Enter للبحث العالمي)..."
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl pr-10 pl-4 py-2 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500 transition-all"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => onSearchChange('')}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 text-xs"
-              >
-                ✕
-              </button>
-            )}
+    <section className="sticky top-14 sm:top-[60px] z-30 border-b border-purple-900/20 bg-slate-950/90 backdrop-blur-md">
+      <div className="app-container py-2.5 sm:py-3.5 space-y-2.5 sm:space-y-3">
+        {/* Search & Main Actions Row */}
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 flex-1 min-w-0 lg:max-w-lg">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={e => onSearchChange(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && searchQuery.trim() && !onlineSearching) {
+                    e.preventDefault();
+                    onSearchOnline();
+                  } else if (e.key === 'Escape') {
+                    if (searchQuery) {
+                      onSearchChange('');
+                    } else {
+                      e.currentTarget.blur();
+                    }
+                  }
+                }}
+                placeholder="بحث بالعربية أو الإنجليزية (Enter للعالمي)..."
+                aria-label="بحث في الأنميات"
+                className="w-full min-h-[42px] sm:min-h-[38px] bg-slate-900 border border-slate-800 rounded-xl pr-10 pl-10 py-1.5 text-base sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500 transition-colors"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  aria-label="مسح البحث"
+                  className="absolute left-1 top-1/2 -translate-y-1/2 flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-slate-400 hover:text-slate-100 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : (
+                <kbd className="hidden lg:inline-flex items-center justify-center absolute left-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-700 bg-slate-950/90 px-1.5 py-0.5 font-mono text-[10px] text-slate-500 pointer-events-none">
+                  /
+                </kbd>
+              )}
+            </div>
+
+            {/* Mobile Filter Drawer Toggle */}
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen(prev => !prev)}
+              aria-expanded={mobileFiltersOpen}
+              className={`md:hidden touch-btn inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 min-h-[42px] text-xs font-semibold shrink-0 transition cursor-pointer ${
+                mobileFiltersOpen || activeFilterCount > 0
+                  ? 'border-purple-500/50 bg-purple-950/60 text-purple-200'
+                  : 'border-slate-800 bg-slate-900 text-slate-300'
+              }`}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              <span>الفلاتر</span>
+              {activeFilterCount > 0 && (
+                <span className="rounded-full bg-purple-600 px-1.5 py-0.5 font-mono text-[10px] text-white tabular-nums">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Action Buttons */}
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5 sm:pb-0">
             <button
               type="button"
               onClick={onOpenQuickWatch}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-950/35 px-3 py-2 text-xs font-medium text-amber-200 transition hover:bg-amber-900/50 cursor-pointer"
+              className="touch-btn shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-950/35 px-3 min-h-[40px] sm:min-h-[36px] text-xs font-medium text-amber-200 transition hover:bg-amber-900/50 cursor-pointer"
               title="اقتراح عشوائي ذكي من قائمتك"
             >
               <Dices className="h-3.5 w-3.5" />
@@ -85,13 +162,13 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
             <button
               type="button"
               onClick={onOpenStremioSync}
-              className="relative inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-500/45 bg-indigo-950/40 px-3 py-2 text-xs font-medium text-indigo-200 transition hover:bg-indigo-900/60 cursor-pointer"
+              className="touch-btn shrink-0 relative inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-500/45 bg-indigo-950/40 px-3 min-h-[40px] sm:min-h-[36px] text-xs font-medium text-indigo-200 transition hover:bg-indigo-900/60 cursor-pointer"
               title="مزامنة الحلقات المعلّمة بصح ✓ من Stremio عبر لوحة المعاينة"
             >
               <Tv className="h-3.5 w-3.5" />
               <span>Stremio</span>
               {stremioPendingCount > 0 && (
-                <span className="rounded-full bg-emerald-500 px-1.5 py-0.2 text-[10px] font-bold text-slate-950">
+                <span className="rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950 tabular-nums">
                   {stremioPendingCount}
                 </span>
               )}
@@ -100,47 +177,52 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
               type="button"
               onClick={onSearchOnline}
               disabled={!searchQuery.trim() || onlineSearching}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-cyan-700/50 bg-cyan-950/40 px-3 py-2 text-xs font-medium text-cyan-200 transition hover:bg-cyan-900/60 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+              className="touch-btn shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-cyan-700/50 bg-cyan-950/40 px-3 min-h-[40px] sm:min-h-[36px] text-xs font-medium text-cyan-200 transition hover:bg-cyan-900/60 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               title="ابحث عبر AniList أولاً، ثم MyAnimeList (Jikan)، ثم Kitsu"
             >
               {onlineSearching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
               <span>{onlineSearching ? 'جارٍ البحث' : 'بحث عالمي'}</span>
             </button>
-            <div className="flex items-center rounded-xl border border-slate-800 bg-slate-900 p-0.5">
+            <div className="shrink-0 flex items-center rounded-xl border border-slate-800 bg-slate-900 p-0.5">
               <button
                 type="button"
                 onClick={() => onViewModeChange('cards')}
                 title="عرض البطاقات"
-                className={`rounded-lg p-1.5 transition ${viewMode === 'cards' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}
+                aria-label="عرض البطاقات"
+                aria-pressed={viewMode === 'cards'}
+                className={`touch-btn inline-flex items-center justify-center rounded-lg px-2.5 min-h-[36px] sm:min-h-[32px] transition cursor-pointer ${viewMode === 'cards' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}
               >
-                <LayoutGrid className="h-3.5 w-3.5" />
+                <LayoutGrid className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => onViewModeChange('compact')}
                 title="عرض مضغوط"
-                className={`rounded-lg p-1.5 transition ${viewMode === 'compact' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}
+                aria-label="عرض مضغوط"
+                aria-pressed={viewMode === 'compact'}
+                className={`touch-btn inline-flex items-center justify-center rounded-lg px-2.5 min-h-[36px] sm:min-h-[32px] transition cursor-pointer ${viewMode === 'compact' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}
               >
-                <List className="h-3.5 w-3.5" />
+                <List className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
               </button>
             </div>
-            <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-xl px-3 py-1.5 text-xs text-slate-300">
-              <SortAsc className="w-3.5 h-3.5 text-purple-400" />
+            <div className="shrink-0 flex items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-xl px-2.5 min-h-[40px] sm:min-h-[36px] text-xs text-slate-300">
+              <SortAsc className="w-3.5 h-3.5 text-purple-400 shrink-0" />
               <select
                 value={sortBy}
-                onChange={e => onSortChange(e.target.value as any)}
+                onChange={e => onSortChange(e.target.value as 'default' | 'rating' | 'episodes' | 'name')}
+                aria-label="ترتيب الأنميات"
                 className="bg-transparent border-none text-slate-200 text-xs focus:outline-none cursor-pointer"
               >
                 <option value="default" className="bg-slate-900">الترتيب الافتراضي</option>
                 <option value="rating" className="bg-slate-900">أعلى التقييمات ★</option>
                 <option value="episodes" className="bg-slate-900">أكثر الحلقات 🎬</option>
-                <option value="name" className="bg-slate-900">أبجدياً (الأسم)</option>
+                <option value="name" className="bg-slate-900">أبجدياً (الاسم)</option>
               </select>
             </div>
-
             <button
+              type="button"
               onClick={onOpenAddModal}
-              className="sm:hidden flex items-center justify-center gap-1 bg-purple-600 text-white px-3 py-2 rounded-xl text-xs font-medium cursor-pointer"
+              className="hidden sm:inline-flex md:hidden shrink-0 items-center justify-center gap-1 bg-purple-600 text-white px-3 min-h-[36px] rounded-xl text-xs font-medium cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>إضافة</span>
@@ -148,83 +230,109 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
           </div>
         </div>
 
-        {/* Categories Filter Tabs */}
-        <div>
-          <div className="text-[11px] text-slate-500 mb-2 font-medium flex items-center gap-1">
-            <Filter className="w-3 h-3" />
-            <span>التصنيفات:</span>
+        {/* Collapsible on mobile / always visible on md+ Category & Status Filter Rails */}
+        <div className={`${mobileFiltersOpen ? 'block' : 'hidden'} md:block space-y-2.5 pt-1`}>
+          {/* Dynamic Categories Filter Tabs */}
+          <div className="flex flex-col md:flex-row md:items-center gap-1.5 md:gap-2">
+            <div className="text-[11px] text-slate-500 font-medium flex items-center gap-1 shrink-0 md:w-20">
+              <Filter className="w-3 h-3" />
+              <span>التصنيفات:</span>
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar snap-x md:flex-wrap pb-0.5 md:pb-0">
+              <button
+                type="button"
+                onClick={() => onSelectCategory('all')}
+                className={`touch-chip shrink-0 snap-start px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                  selectedCategory === 'all'
+                    ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30'
+                    : 'bg-slate-900/60 text-slate-400 border border-slate-800 hover:text-slate-200'
+                }`}
+              >
+                الكل
+              </button>
+              {availableCategories.map(key => {
+                const meta = getCategoryMeta(key);
+                const isSelected = selectedCategory === key;
+                return (
+                  <button
+                    type="button"
+                    key={key}
+                    onClick={() => onSelectCategory(key)}
+                    className={`touch-chip shrink-0 snap-start px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1 cursor-pointer ${
+                      isSelected
+                        ? 'text-white shadow-md'
+                        : 'bg-slate-900/60 text-slate-400 border border-slate-800 hover:text-slate-200'
+                    }`}
+                    style={isSelected ? { backgroundColor: meta.hex, color: '#ffffff' } : {}}
+                  >
+                    <span>{meta.icon}</span>
+                    <span>{meta.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              onClick={() => onSelectCategory('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
-                selectedCategory === 'all'
-                  ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30'
-                  : 'bg-slate-900/60 text-slate-400 border border-slate-800 hover:text-slate-200'
-              }`}
-            >
-              الكل
-            </button>
-            {availableCategories.map(key => {
-              const meta = getCategoryMeta(key);
-              const isSelected = selectedCategory === key;
-              return (
-                <button
-                  key={key}
-                  onClick={() => onSelectCategory(key)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1 cursor-pointer ${
-                    isSelected
-                      ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30'
-                      : 'bg-slate-900/60 text-slate-400 border border-slate-800 hover:text-slate-200'
-                  }`}
-                  style={isSelected ? { backgroundColor: meta.hex, color: '#ffffff' } : {}}
-                >
-                  <span>{meta.icon}</span>
-                  <span>{meta.label}</span>
-                </button>
-              );
-            })}
+
+          {/* Status Filter Pills */}
+          <div className="flex flex-col md:flex-row md:items-center gap-1.5 md:gap-2">
+            <div className="text-[11px] text-slate-500 font-medium shrink-0 md:w-20">الحالة:</div>
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar snap-x md:flex-wrap pb-0.5 md:pb-0">
+              <button
+                type="button"
+                onClick={() => onSelectStatus('all')}
+                className={`touch-chip shrink-0 snap-start px-2.5 py-1 rounded-md text-[11px] transition-all cursor-pointer ${
+                  selectedStatus === 'all'
+                    ? 'bg-slate-200 text-slate-950 font-bold'
+                    : 'bg-slate-900/40 text-slate-400 border border-slate-800 hover:text-slate-300'
+                }`}
+              >
+                جميع الحالات
+              </button>
+              {Object.entries(STATUSES).map(([key, meta]) => {
+                const isSelected = selectedStatus === key;
+                return (
+                  <button
+                    type="button"
+                    key={key}
+                    onClick={() => onSelectStatus(key as AnimeStatus)}
+                    className={`touch-chip shrink-0 snap-start px-2.5 py-1 rounded-md text-[11px] transition-all cursor-pointer flex items-center gap-1 ${
+                      isSelected
+                        ? 'font-bold'
+                        : 'bg-slate-900/40 text-slate-400 border border-slate-800 hover:text-slate-300'
+                    }`}
+                    style={
+                      isSelected
+                        ? { backgroundColor: `${meta.color}25`, color: meta.color, border: `1px solid ${meta.color}60` }
+                        : {}
+                    }
+                  >
+                    <span style={{ color: meta.color }}>{meta.dot}</span>
+                    <span>{meta.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
-        {/* Status Filter Pills */}
-        <div>
-          <div className="text-[11px] text-slate-500 mb-2 font-medium">الحالة:</div>
-          <div className="flex items-center gap-1.5 flex-wrap">
+        {/* Active Filter Summary & Reset */}
+        {hasAnyActiveFilter && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-400 border-t border-slate-800/60">
+            <span className="tabular-nums">
+              {typeof filteredCount === 'number' && typeof totalCount === 'number'
+                ? `عرض ${filteredCount.toLocaleString('ar-EG')} من أصل ${totalCount.toLocaleString('ar-EG')} عمل`
+                : 'تصفية مفعّلة'}
+            </span>
             <button
-              onClick={() => onSelectStatus('all')}
-              className={`px-2.5 py-1 rounded-md text-[11px] transition-all cursor-pointer ${
-                selectedStatus === 'all'
-                  ? 'bg-slate-200 text-slate-950 font-bold'
-                  : 'bg-slate-900/40 text-slate-400 border border-slate-800 hover:text-slate-300'
-              }`}
+              type="button"
+              onClick={handleReset}
+              className="touch-chip inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-950/30 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-900/40 cursor-pointer"
             >
-              جميع الحالات
+              <RotateCcw className="h-3 w-3" />
+              <span>مسح الفلاتر</span>
             </button>
-            {Object.entries(STATUSES).map(([key, meta]) => {
-              const isSelected = selectedStatus === key;
-              return (
-                <button
-                  key={key}
-                  onClick={() => onSelectStatus(key as AnimeStatus)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] transition-all cursor-pointer flex items-center gap-1 ${
-                    isSelected
-                      ? 'font-bold'
-                      : 'bg-slate-900/40 text-slate-400 border border-slate-800 hover:text-slate-300'
-                  }`}
-                  style={
-                    isSelected
-                      ? { backgroundColor: `${meta.color}25`, color: meta.color, border: `1px solid ${meta.color}60` }
-                      : {}
-                  }
-                >
-                  <span style={{ color: meta.color }}>{meta.dot}</span>
-                  <span>{meta.label}</span>
-                </button>
-              );
-            })}
           </div>
-        </div>
+        )}
       </div>
     </section>
   );

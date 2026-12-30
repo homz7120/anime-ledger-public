@@ -62,12 +62,24 @@ function loadInitialState(): AnimeItem[] {
 
 export type SyncStatus = 'idle' | 'saving' | 'saved' | 'offline';
 
-export function useAnimeLedger(authUserId: string | null = null) {
+export interface UseAnimeLedgerOptions {
+  onDeletedAdded?: (titles: string[]) => void;
+  onDeletedRemoved?: (titles: string[]) => void;
+  onDeletedCleared?: () => void;
+}
+
+export function useAnimeLedger(
+  authUserId: string | null = null,
+  options: UseAnimeLedgerOptions = {}
+) {
   const [animeList, setAnimeList] = useState<AnimeItem[]>(loadInitialState);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
   const listRef = useRef(animeList);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSync = useRef<{ authUserId: string; updatedAt: string; body: string } | null>(null);
@@ -147,6 +159,7 @@ export function useAnimeLedger(authUserId: string | null = null) {
   useEffect(() => {
     let active = true;
     hydratedFromServer.current = false;
+    setHydrated(false);
 
     if (!authUserId) {
       skipNextServerPush.current = true;
@@ -170,6 +183,7 @@ export function useAnimeLedger(authUserId: string | null = null) {
         if (!res.ok || !active) {
           if (active) setSyncStatus('offline');
           hydratedFromServer.current = true;
+          if (active) setHydrated(true);
           return;
         }
         const data = await res.json();
@@ -193,7 +207,10 @@ export function useAnimeLedger(authUserId: string | null = null) {
       } catch {
         if (active) setSyncStatus('offline');
       } finally {
-        if (active) hydratedFromServer.current = true;
+        if (active) {
+          hydratedFromServer.current = true;
+          setHydrated(true);
+        }
       }
     };
     syncInitial();
@@ -222,6 +239,7 @@ export function useAnimeLedger(authUserId: string | null = null) {
     async (anime: NewAnime): Promise<AnimeItem> => {
       const newAnime: AnimeItem = { ...anime, id: nextId() };
       forgetDeleted(newAnime);
+      optionsRef.current?.onDeletedRemoved?.([newAnime.name, newAnime.nameEn].filter(Boolean));
       commit(sanitizeAndDeduplicate([newAnime, ...listRef.current]));
       showToast(`✅ تمت إضافة أنمي "${newAnime.name}" بنجاح!`);
       return newAnime;
@@ -235,6 +253,8 @@ export function useAnimeLedger(authUserId: string | null = null) {
       let id = nextId();
       const created = items.map(it => ({ ...it, id: id++ }));
       created.forEach(forgetDeleted);
+      const removedTitles = created.flatMap(it => [it.name, it.nameEn].filter(Boolean));
+      if (removedTitles.length > 0) optionsRef.current?.onDeletedRemoved?.(removedTitles);
       commit(sanitizeAndDeduplicate([...created, ...listRef.current]));
       showToast(`🎉 تمت إضافة ${created.length} أعمال أنمي بنجاح!`);
       return created;
@@ -284,6 +304,7 @@ export function useAnimeLedger(authUserId: string | null = null) {
       if (idx === -1) return null;
       const deleted = list[idx];
       rememberDeleted(deleted);
+      optionsRef.current?.onDeletedAdded?.([deleted.name, deleted.nameEn].filter(Boolean));
       commit(list.filter((_, i) => i !== idx));
       showToast(`🗑 تم حذف "${deleted.name}" من السجل بنجاح!`);
       return deleted;
@@ -321,7 +342,10 @@ export function useAnimeLedger(authUserId: string | null = null) {
   const deleteAnime = useCallback(
     (id: number) => {
       const target = listRef.current.find(a => a.id === id);
-      if (target) rememberDeleted(target);
+      if (target) {
+        rememberDeleted(target);
+        optionsRef.current?.onDeletedAdded?.([target.name, target.nameEn].filter(Boolean));
+      }
       commit(listRef.current.filter(a => a.id !== id));
       showToast('🗑 تم حذف الأنمي من السجل.');
     },
@@ -408,6 +432,8 @@ export function useAnimeLedger(authUserId: string | null = null) {
       Number.isFinite(Number(item.id)) && typeof item.status === 'string' && typeof item.category === 'string'
     ) : [];
     valid.forEach(forgetDeleted);
+    const removedTitles = valid.flatMap(it => [it.name, it.nameEn].filter(Boolean));
+    if (removedTitles.length > 0) optionsRef.current?.onDeletedRemoved?.(removedTitles);
     const combined = sanitizeAndDeduplicate([...valid, ...listRef.current], INITIAL_ANIME_DATA);
     commit(combined);
     // Keep unrelated deletion markers; otherwise user-deleted seed entries could reappear on next reload.
@@ -419,13 +445,20 @@ export function useAnimeLedger(authUserId: string | null = null) {
   const resetData = useCallback(() => {
     safeRemove(STORAGE_KEY);
     safeRemove(DELETED_KEY);
+    optionsRef.current?.onDeletedCleared?.();
     commit(sanitizeAndDeduplicate(INITIAL_ANIME_DATA, INITIAL_ANIME_DATA));
     showToast('🔄 تم إعادة استعادة السجل الأولي كاملاً!');
   }, [commit, showToast]);
 
+  const flushNow = useCallback(() => {
+    flushPendingSync(false);
+  }, [flushPendingSync]);
+
   return {
     animeList,
     listRef,
+    hydrated,
+    flushNow,
     toastMessage,
     showToast,
     addAnime,

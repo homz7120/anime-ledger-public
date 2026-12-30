@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { AnimeItem, AnimeCategory, AnimeStatus, JikanAnimeResult, AnimeMetadataSource } from '../types';
-import { CATEGORY_COLORS, STATUSES } from '../data/constants';
+import { CATEGORY_COLORS, inferGenreCategory, STATUSES } from '../data/constants';
 import { fetchAnimeByUrl, parseAnimeUrl, searchJikanAnimeList } from '../services/jikanApi';
+import { useModalBehavior } from '../hooks/useModalBehavior';
 import { Search, Loader2, Sparkles, Plus, X } from 'lucide-react';
 
 interface AddAnimeModalProps {
@@ -23,14 +24,17 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
   const [episodeMinutes, setEpisodeMinutes] = useState<number | null>(null);
   const [mediaFormat, setMediaFormat] = useState<string | null>(null);
   const [watchedEps, setWatchedEps] = useState(0);
-  const [category, setCategory] = useState<AnimeCategory>('action');
+  const [category, setCategory] = useState<AnimeCategory>('misc');
   const [status, setStatus] = useState<AnimeStatus>('watchlater');
   const [rating, setRating] = useState<string>('');
   const [synopsis, setSynopsis] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [globalRating, setGlobalRating] = useState<number | null>(null);
   const [malId, setMalId] = useState<number | null>(null);
+  const [anilistId, setAnilistId] = useState<number | null>(null);
   const [metadataSource, setMetadataSource] = useState<AnimeMetadataSource | null>(null);
+
+  useModalBehavior(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -63,10 +67,12 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
     setMediaFormat(item.format ?? null);
     setEpisodeCountError(null);
     setEpisodeMinutes(item.episodeMinutes ?? null);
+    setCategory(inferGenreCategory(item.genres));
     setSynopsis(item.synopsis || '');
-    // تقييم MAL هو تقييم عالمي، وليس تقييمك الشخصي
+    // تقييم MAL/AniList هو تقييم عالمي، وليس تقييمك الشخصي
     setGlobalRating(item.rating ?? null);
     setMalId(item.malId ?? null);
+    setAnilistId(item.anilistId ?? null);
     setMetadataSource(item.source ?? null);
     if (item.imageUrl) setImageUrl(item.imageUrl);
   };
@@ -80,25 +86,28 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
     }
 
     const parsedRating = rating ? parseFloat(rating) : null;
+    const safeEpisodes = Math.max(0, episodes);
+    const finalWatched = safeEpisodes > 0
+      ? Math.min(Math.max(0, status === 'done' ? safeEpisodes : watchedEps), safeEpisodes)
+      : Math.max(0, watchedEps);
 
     onAddAnime({
       name: name.trim(),
       nameEn: nameEn.trim() || name.trim(),
-      episodes: Math.max(0, episodes),
+      episodes: safeEpisodes,
       mediaFormat,
       episodeMinutes,
-      watchedEps: episodes > 0
-        ? Math.min(Math.max(0, status === 'done' ? episodes : watchedEps), episodes)
-        : Math.max(0, watchedEps),
+      watchedEps: finalWatched,
       category,
       status,
       rating: parsedRating === null || isNaN(parsedRating) ? null : Math.min(10, Math.max(0, parsedRating)),
       globalRating,
       malId,
+      anilistId,
       metadataSource,
       synopsis: synopsis.trim() || 'تمت إضافته يدوياً.',
       episodeStopped: null,
-      imageUrl: imageUrl || null
+      imageUrl: imageUrl || null,
     });
 
     // Reset & Close
@@ -109,13 +118,14 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
     setEpisodeMinutes(null);
     setMediaFormat(null);
     setWatchedEps(0);
-    setCategory('action');
+    setCategory('misc');
     setStatus('watchlater');
     setRating('');
     setSynopsis('');
     setImageUrl('');
     setGlobalRating(null);
     setMalId(null);
+    setAnilistId(null);
     setMetadataSource(null);
     setOnlineQuery('');
     setSearchResults([]);
@@ -123,196 +133,210 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-slate-900 border border-purple-500/30 rounded-2xl max-w-xl w-full p-5 sm:p-6 shadow-2xl space-y-5 my-8 relative animate-fadeIn">
-        <button
-          onClick={onClose}
-          className="absolute left-4 top-4 text-slate-400 hover:text-slate-200 p-1 rounded-lg hover:bg-slate-800 transition-all"
-        >
-          <X className="w-5 h-5" />
-        </button>
-
-        <div className="flex items-center gap-2 text-purple-400 text-sm font-semibold">
-          <Sparkles className="w-5 h-5 text-purple-400" />
-          <span>إضافة أنمي جديد بالتعرف التلقائي (Jikan / AniList / Kitsu)</span>
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 dir-rtl"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="إضافة أنمي جديد"
+    >
+      <div
+        className="flex max-h-[92dvh] sm:max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-purple-500/30 bg-slate-900 shadow-2xl animate-sheetUp sm:animate-fadeIn"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5 sm:py-4 shrink-0 bg-slate-900">
+          <div className="flex items-center gap-2 text-purple-300 text-sm font-semibold min-w-0">
+            <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-purple-400 shrink-0" />
+            <span className="truncate">إضافة أنمي جديد (Jikan / AniList / Kitsu)</span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق"
+            className="touch-btn inline-flex items-center justify-center text-slate-400 hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-800 transition-all cursor-pointer shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
-        {/* Section 1: Online Search via Jikan */}
-        <div className="bg-slate-950/60 p-4 rounded-xl border border-slate-800 space-y-3">
-          <label className="text-xs text-slate-300 font-medium block">
-            البحث في قاعدة بيانات الأنميات العالمية:
-          </label>
-          <form onSubmit={handleOnlineSearch} className="flex gap-2">
-            <input
-              type="text"
-              value={onlineQuery}
-              onChange={e => setOnlineQuery(e.target.value)}
-              placeholder="اكتب اسم الأنمي أو الصق رابط AniList / MyAnimeList..."
-              className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500"
-            />
-            <button
-              type="submit"
-              disabled={isSearching}
-              className="bg-purple-600 hover:bg-purple-500 text-white px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-1 transition-all disabled:opacity-50 cursor-pointer"
-            >
-              {isSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-              <span>بحث</span>
-            </button>
-          </form>
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
+          {/* Section 1: Online Search */}
+          <div className="bg-slate-950/60 p-3.5 sm:p-4 rounded-xl border border-slate-800 space-y-3">
+            <label className="text-xs text-slate-300 font-medium block">
+              البحث في قاعدة بيانات الأنميات العالمية:
+            </label>
+            <form onSubmit={handleOnlineSearch} className="flex gap-2">
+              <input
+                type="text"
+                value={onlineQuery}
+                onChange={e => setOnlineQuery(e.target.value)}
+                placeholder="اكتب اسم الأنمي أو الصق رابط AniList / MyAnimeList..."
+                className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500"
+              />
+              <button
+                type="submit"
+                disabled={isSearching}
+                className="touch-btn bg-purple-600 hover:bg-purple-500 text-white px-3.5 py-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1 transition-all disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                {isSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                <span>بحث</span>
+              </button>
+            </form>
 
-          {/* Results List */}
-          {searchResults.length > 0 && (
-            <div className="space-y-2 mt-3 max-h-48 overflow-y-auto pr-1">
-              <div className="text-[11px] text-purple-400 font-semibold">اضغط على النتيجة لاستيراد بياناتها تلقائياً:</div>
-              {searchResults.map((res, i) => (
-                <div
-                  key={i}
-                  onClick={() => handleSelectResult(res)}
-                  className="flex items-center gap-3 p-2 bg-slate-900/90 hover:bg-purple-900/20 border border-slate-800 rounded-lg cursor-pointer transition-all"
-                >
-                  {res.imageUrl && (
-                    <img src={res.imageUrl} alt={res.nameEn} className="w-8 h-10 object-cover rounded" />
-                  )}
-                  <div className="flex-1 min-w-0">
-                    <div className="text-xs font-bold text-slate-200 truncate">{res.nameEn}</div>
-                    <div className="text-[11px] text-slate-400">{res.episodes > 0 ? `الحلقات: ${res.episodes}` : 'عدد الحلقات غير معروف'} • التقييم: ★{res.rating || 'N/A'} {res.source ? `• المصدر: ${res.source}` : ''}</div>
+            {searchResults.length > 0 && (
+              <div className="space-y-2 mt-3 max-h-48 overflow-y-auto overscroll-contain pr-1">
+                <div className="text-[11px] text-purple-400 font-semibold">اضغط على النتيجة لاستيراد بياناتها تلقائياً:</div>
+                {searchResults.map((res, i) => (
+                  <div
+                    key={i}
+                    onClick={() => handleSelectResult(res)}
+                    className="flex items-center gap-3 p-2.5 bg-slate-900/90 hover:bg-purple-900/20 border border-slate-800 rounded-lg cursor-pointer transition-all"
+                  >
+                    {res.imageUrl && (
+                      <img src={res.imageUrl} alt={res.nameEn} width={32} height={40} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="w-8 h-10 object-cover rounded shrink-0" />
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs font-bold text-slate-200 truncate">{res.nameEn}</div>
+                      <div className="text-[11px] text-slate-400">{res.episodes > 0 ? `الحلقات: ${res.episodes}` : 'عدد الحلقات غير معروف'} • التقييم: ★{res.rating || 'N/A'} {res.source ? `• المصدر: ${res.source}` : ''}</div>
+                    </div>
+                    <span className="text-xs text-purple-400 font-medium bg-purple-950 px-2 py-1 rounded shrink-0">استيراد</span>
                   </div>
-                  <span className="text-xs text-purple-400 font-medium bg-purple-950 px-2 py-1 rounded">استيراد</span>
-                </div>
-              ))}
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Section 2: Main Form */}
+          <form id="add-anime-form" onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs text-slate-300 block mb-1">الاسم بالعربية / الشائع *</label>
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={e => setName(e.target.value)}
+                  placeholder="اسم الأنمي..."
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-100 focus:outline-none focus:border-purple-500"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-300 block mb-1">الاسم بالإنجليزية (English Title)</label>
+                <input
+                  type="text"
+                  value={nameEn}
+                  onChange={e => setNameEn(e.target.value)}
+                  placeholder="English title..."
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-100 font-mono focus:outline-none focus:border-purple-500"
+                />
+              </div>
             </div>
-          )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="text-xs text-slate-300 block mb-1">التصنيف</label>
+                <select
+                  value={category}
+                  onChange={e => setCategory(e.target.value as AnimeCategory)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-2 text-base sm:text-xs text-slate-100 focus:outline-none"
+                >
+                  {Object.entries(CATEGORY_COLORS).map(([cKey, cMeta]) => (
+                    <option key={cKey} value={cKey}>{cMeta.icon} {cMeta.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-300 block mb-1">الحالة</label>
+                <select
+                  value={status}
+                  onChange={e => setStatus(e.target.value as AnimeStatus)}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-2 text-base sm:text-xs text-slate-100 focus:outline-none"
+                >
+                  {Object.entries(STATUSES).map(([sKey, sMeta]) => (
+                    <option key={sKey} value={sKey}>{sMeta.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-300 block mb-1">إجمالي الحلقات</label>
+                {episodeCountError && <p role="alert" className="mb-2 text-[10px] leading-relaxed text-amber-300">{episodeCountError}</p>}
+                <input
+                  type="number"
+                  min={0}
+                  value={episodes}
+                  onChange={e => {
+                    const value = parseInt(e.target.value, 10);
+                    const safeValue = Number.isFinite(value) ? value : 0;
+                    setEpisodes(Math.max(0, safeValue));
+                    setEpisodeCountError(null);
+                  }}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-100 font-mono focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-300 block mb-1">الحلقات المشاهدة</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={episodes > 0 ? episodes : undefined}
+                  value={watchedEps}
+                  onChange={e => {
+                    const value = parseInt(e.target.value, 10);
+                    setWatchedEps(Number.isFinite(value) ? Math.max(0, value) : 0);
+                  }}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-100 font-mono focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs text-slate-300 block mb-1">التقييم (اختياري)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="1"
+                  max="10"
+                  value={rating}
+                  onChange={e => setRating(e.target.value)}
+                  placeholder="1 - 10"
+                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-100 font-mono focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs text-slate-300 block mb-1">القصة / الوصف</label>
+              <textarea
+                rows={2}
+                value={synopsis}
+                onChange={e => setSynopsis(e.target.value)}
+                placeholder="وصف مختصر للأنمي..."
+                className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-base sm:text-xs text-slate-100 focus:outline-none focus:border-purple-500"
+              />
+            </div>
+          </form>
         </div>
 
-        {/* Section 2: Main Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs text-slate-300 block mb-1">الاسم بالعربية / الشائع *</label>
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={e => setName(e.target.value)}
-                placeholder="اسم الأنمي..."
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-purple-500"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs text-slate-300 block mb-1">الاسم بالإنجليزية (English Title)</label>
-              <input
-                type="text"
-                value={nameEn}
-                onChange={e => setNameEn(e.target.value)}
-                placeholder="English title..."
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 font-mono focus:outline-none focus:border-purple-500"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div>
-              <label className="text-xs text-slate-300 block mb-1">التصنيف</label>
-              <select
-                value={category}
-                onChange={e => setCategory(e.target.value as AnimeCategory)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-2 text-xs text-slate-100 focus:outline-none"
-              >
-                {Object.entries(CATEGORY_COLORS).map(([cKey, cMeta]) => (
-                  <option key={cKey} value={cKey}>{cMeta.icon} {cMeta.label}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="text-xs text-slate-300 block mb-1">الحالة</label>
-              <select
-                value={status}
-                onChange={e => setStatus(e.target.value as AnimeStatus)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-2 text-xs text-slate-100 focus:outline-none"
-              >
-                {Object.entries(STATUSES).map(([sKey, sMeta]) => (
-                  <option key={sKey} value={sKey}>{sMeta.label}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="text-xs text-slate-300 block mb-1">إجمالي الحلقات (العدد الموثّق)</label>
-              {episodeCountError && <p role="alert" className="mb-2 text-[10px] leading-relaxed text-amber-300">{episodeCountError}</p>}
-              <input
-                type="number"
-                min={0}
-                value={episodes}
-                onChange={e => {
-                  const value = parseInt(e.target.value, 10);
-                  const safeValue = Number.isFinite(value) ? value : 0;
-                  setEpisodes(Math.max(0, safeValue));
-                  setEpisodeCountError(null);
-                }}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 font-mono focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs text-slate-300 block mb-1">الحلقات المشاهدة</label>
-              <input
-                type="number"
-                min={0}
-                max={episodes > 0 ? episodes : undefined}
-                value={watchedEps}
-                onChange={e => {
-                  const value = parseInt(e.target.value, 10);
-                  setWatchedEps(Number.isFinite(value) ? Math.max(0, value) : 0);
-                }}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 font-mono focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs text-slate-300 block mb-1">التقييم (اختياري)</label>
-              <input
-                type="number"
-                step="0.1"
-                min="1"
-                max="10"
-                value={rating}
-                onChange={e => setRating(e.target.value)}
-                placeholder="1 - 10"
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-100 font-mono focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs text-slate-300 block mb-1">القصة / الوصف</label>
-            <textarea
-              rows={2}
-              value={synopsis}
-              onChange={e => setSynopsis(e.target.value)}
-              placeholder="وصف مختصر للأنمي..."
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-slate-100 focus:outline-none focus:border-purple-500"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium transition-all"
-            >
-              إلغاء
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shadow-lg shadow-purple-600/30 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>إضافة للقائمة</span>
-            </button>
-          </div>
-        </form>
+        <div className="shrink-0 flex justify-end gap-2 border-t border-slate-800 bg-slate-950/95 px-4 sm:px-5 py-3 safe-pb">
+          <button
+            type="button"
+            onClick={onClose}
+            className="touch-btn px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium transition-all cursor-pointer"
+          >
+            إلغاء
+          </button>
+          <button
+            type="submit"
+            form="add-anime-form"
+            className="touch-btn px-5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-lg shadow-purple-600/30 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>إضافة للقائمة</span>
+          </button>
+        </div>
       </div>
     </div>
   );
