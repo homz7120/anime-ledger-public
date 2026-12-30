@@ -1,6 +1,14 @@
 import React, { useState } from 'react';
-import { AnimeItem, AnimeCategory, AnimeStatus, JikanAnimeResult, AnimeMetadataSource } from '../types';
-import { CATEGORY_COLORS, inferGenreCategory, STATUSES } from '../data/constants';
+import { AnimeItem, AnimeCategory, AnimeStatus, CategorySystem, JikanAnimeResult, AnimeMetadataSource } from '../types';
+import { STATUSES } from '../data/constants';
+import {
+  getAssignableCategoryList,
+  getCategoryMeta,
+  inferCategoryFromGenres,
+  inferCategoryFromText,
+  mapCategoryToLegacy,
+  normalizeAnimeGenres,
+} from '../lib/categories';
 import { fetchAnimeByUrl, parseAnimeUrl, searchJikanAnimeList } from '../services/jikanApi';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 import { Search, Loader2, Sparkles, Plus, X } from 'lucide-react';
@@ -9,9 +17,15 @@ interface AddAnimeModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAddAnime: (anime: Omit<AnimeItem, 'id'>) => void;
+  categorySystem?: CategorySystem;
 }
 
-export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, onAddAnime }) => {
+export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
+  isOpen,
+  onClose,
+  onAddAnime,
+  categorySystem = 'expanded' as CategorySystem,
+}) => {
   const [onlineQuery, setOnlineQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<JikanAnimeResult[]>([]);
@@ -25,6 +39,9 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
   const [mediaFormat, setMediaFormat] = useState<string | null>(null);
   const [watchedEps, setWatchedEps] = useState(0);
   const [category, setCategory] = useState<AnimeCategory>('misc');
+  const [categoryTouched, setCategoryTouched] = useState(false);
+  const [importedFromOnline, setImportedFromOnline] = useState(false);
+  const [inferredGenres, setInferredGenres] = useState<string[]>([]);
   const [status, setStatus] = useState<AnimeStatus>('watchlater');
   const [rating, setRating] = useState<string>('');
   const [synopsis, setSynopsis] = useState('');
@@ -67,7 +84,19 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
     setMediaFormat(item.format ?? null);
     setEpisodeCountError(null);
     setEpisodeMinutes(item.episodeMinutes ?? null);
-    setCategory(inferGenreCategory(item.genres));
+    setCategory(
+      inferCategoryFromGenres(item.genres, {
+        title: `${item.nameAr || ''} ${item.nameEn || ''}`,
+        synopsis: item.synopsis,
+        year: item.year ?? null,
+        tags: item.tags ?? null,
+        fallback: 'misc',
+        categorySystem,
+      })
+    );
+    setCategoryTouched(false);
+    setImportedFromOnline(true);
+    setInferredGenres(normalizeAnimeGenres(item.genres));
     setSynopsis(item.synopsis || '');
     // تقييم MAL/AniList هو تقييم عالمي، وليس تقييمك الشخصي
     setGlobalRating(item.rating ?? null);
@@ -91,6 +120,19 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
       ? Math.min(Math.max(0, status === 'done' ? safeEpisodes : watchedEps), safeEpisodes)
       : Math.max(0, watchedEps);
 
+    const rawFinal: AnimeCategory =
+      categoryTouched || importedFromOnline
+        ? category
+        : inferCategoryFromText(`${name} ${nameEn} ${synopsis}`, 'misc', categorySystem);
+    const cleanGenres = normalizeAnimeGenres(inferredGenres);
+    const mappedLegacy = categorySystem === 'legacy' ? mapCategoryToLegacy(rawFinal, cleanGenres) : null;
+    const finalCategory: AnimeCategory =
+      categorySystem === 'legacy' && rawFinal !== 'secret'
+        ? mappedLegacy === 'watchlater' || mappedLegacy === 'secret'
+          ? 'misc'
+          : mappedLegacy || 'misc'
+        : rawFinal || 'misc';
+
     onAddAnime({
       name: name.trim(),
       nameEn: nameEn.trim() || name.trim(),
@@ -98,7 +140,8 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
       mediaFormat,
       episodeMinutes,
       watchedEps: finalWatched,
-      category,
+      category: finalCategory,
+      ...(cleanGenres.length > 0 ? { genres: cleanGenres } : {}),
       status,
       rating: parsedRating === null || isNaN(parsedRating) ? null : Math.min(10, Math.max(0, parsedRating)),
       globalRating,
@@ -119,6 +162,9 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
     setMediaFormat(null);
     setWatchedEps(0);
     setCategory('misc');
+    setCategoryTouched(false);
+    setImportedFromOnline(false);
+    setInferredGenres([]);
     setStatus('watchlater');
     setRating('');
     setSynopsis('');
@@ -238,13 +284,24 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({ isOpen, onClose, o
                 <label className="text-xs text-slate-300 block mb-1">التصنيف</label>
                 <select
                   value={category}
-                  onChange={e => setCategory(e.target.value as AnimeCategory)}
+                  onChange={e => {
+                    setCategory(e.target.value as AnimeCategory);
+                    setCategoryTouched(true);
+                  }}
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-2 text-base sm:text-xs text-slate-100 focus:outline-none"
                 >
-                  {Object.entries(CATEGORY_COLORS).map(([cKey, cMeta]) => (
-                    <option key={cKey} value={cKey}>{cMeta.icon} {cMeta.label}</option>
-                  ))}
+                  {Array.from(new Set([...getAssignableCategoryList([category], categorySystem), 'misc'])).map(cKey => {
+                    const cMeta = getCategoryMeta(cKey);
+                    return (
+                      <option key={cKey} value={cKey}>{cMeta.icon} {cMeta.label}</option>
+                    );
+                  })}
                 </select>
+                {inferredGenres.length > 0 && !categoryTouched && (
+                  <p className="mt-1 text-[9px] leading-tight text-purple-300/90">
+                    تلقائي من: {inferredGenres.slice(0, 3).join('، ')}
+                  </p>
+                )}
               </div>
 
               <div>

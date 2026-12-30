@@ -6,10 +6,17 @@
  * أحياناً ولا يظهر التنبيه. الآن نحسب القائمة الجديدة من ref متزامن ثم نحفظها.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimeItem, AnimeSeasonProgress, AnimeStatus, SeasonInfo } from '../types';
+import { AnimeCategory, AnimeItem, AnimeSeasonProgress, AnimeStatus, CategorySystem, LegacyAnimeCategory, SeasonInfo } from '../types';
 import { INITIAL_ANIME_DATA } from '../data/initialAnime';
 import { applyVerifiedEpisodeAudits } from '../data/episodeAudits';
-import { getCategoryMeta } from '../data/constants';
+import {
+  applyApprovedRecategorizations,
+  getCategoryMeta,
+  getEffectiveDisplayCategory,
+  isAssignableCategory,
+  LEGACY_ASSIGNABLE_CATEGORIES,
+  normalizeCategorySlug,
+} from '../lib/categories';
 import {
   DELETED_KEY,
   STORAGE_KEY,
@@ -285,6 +292,7 @@ export function useAnimeLedger(
       const list = listRef.current;
       const idx = findAnimeIndex(list, titleQuery);
       if (idx !== -1) {
+        if (list[idx].category === 'secret') return list[idx];
         const updated = { ...list[idx], category: targetCat };
         const copy = [...list];
         copy[idx] = updated;
@@ -293,6 +301,63 @@ export function useAnimeLedger(
         return updated;
       }
       return null;
+    },
+    [commit, showToast]
+  );
+
+  const updateCategoryById = useCallback(
+    (id: number, rawCategory: AnimeCategory, categorySystem: CategorySystem = 'expanded') => {
+      const list = listRef.current;
+      const target = list.find(a => a.id === id);
+      if (!target || target.category === 'secret') return;
+      const nextSlug = normalizeCategorySlug(rawCategory);
+      if (!nextSlug) return;
+      if (categorySystem === 'legacy') {
+        if (!(LEGACY_ASSIGNABLE_CATEGORIES as readonly string[]).includes(nextSlug)) return;
+        const effectiveLegacy = normalizeCategorySlug(getEffectiveDisplayCategory(target, 'legacy'));
+        if (nextSlug === effectiveLegacy && (!target.legacyCategory || normalizeCategorySlug(target.legacyCategory) === nextSlug)) return;
+        const legacyCategory = nextSlug as LegacyAnimeCategory;
+        commit(list.map(a => (a.id === id ? { ...a, legacyCategory } : a)));
+        showToast(`📌 تم نقل "${target.name}" إلى تصنيف "${getCategoryMeta(legacyCategory).label}"!`);
+        return;
+      }
+      if (!isAssignableCategory(rawCategory) && nextSlug !== 'misc') return;
+      const nextCat = nextSlug as AnimeCategory;
+      if (nextCat === normalizeCategorySlug(target.category)) return;
+      commit(list.map(a => (a.id === id ? { ...a, category: nextCat } : a)));
+      showToast(`📌 تم نقل "${target.name}" إلى تصنيف "${getCategoryMeta(nextCat).label}"!`);
+    },
+    [commit, showToast]
+  );
+
+  const applyCategoryUpdates = useCallback(
+    (
+      approvedByAnimeId: Map<number, AnimeCategory>,
+      genresByAnimeId?: Map<number, string[]>,
+      categorySystem: CategorySystem = 'expanded'
+    ): number => {
+      const hasCats = Boolean(approvedByAnimeId && approvedByAnimeId.size > 0);
+      const hasGenres = Boolean(genresByAnimeId && genresByAnimeId.size > 0);
+      if (!hasCats && !hasGenres) return 0;
+      const { items, updatedCount, genresUpdatedCount, skippedSecretCount } =
+        applyApprovedRecategorizations(listRef.current, approvedByAnimeId, genresByAnimeId, {
+          categorySystem,
+        });
+      const totalChanges = updatedCount + genresUpdatedCount;
+      if (totalChanges > 0) {
+        commit(items);
+        const secretNote = skippedSecretCount > 0 ? ` (تُركت ${skippedSecretCount} أعمال سرية دون تعديل)` : '';
+        if (updatedCount > 0 && genresUpdatedCount > 0) {
+          showToast(
+            `✅ تم تحديث تصنيف ${updatedCount} عمل وحفظ وسوم ${genresUpdatedCount} عمل بأمان دون تغيير أي بيانات أخرى${secretNote}!`
+          );
+        } else if (updatedCount > 0) {
+          showToast(`✅ تم تحديث تصنيف ${updatedCount} عمل بأمان دون تغيير أي بيانات أخرى${secretNote}!`);
+        } else {
+          showToast(`✅ تم حفظ وسوم التصنيفات لـ ${genresUpdatedCount} عمل بأمان${secretNote}!`);
+        }
+      }
+      return totalChanges;
     },
     [commit, showToast]
   );
@@ -465,6 +530,8 @@ export function useAnimeLedger(
     addMultipleAnime,
     updateProgress,
     updateCategory,
+    updateCategoryById,
+    applyCategoryUpdates,
     deleteByName,
     updateEpisode,
     updateStatus,

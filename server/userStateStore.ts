@@ -10,6 +10,7 @@ import { getSupabaseConfig } from './cloudAccounts';
 import { assertSupabaseOk, parseSupabaseJson, supabaseFetch, SupabaseUpstreamError } from './supabaseFetch';
 import type {
   AppSectionTab,
+  CategorySystem,
   StremioIgnoredStore,
   StremioManualLink,
   UserPreferences,
@@ -28,6 +29,7 @@ const VALID_VIEW_MODES = new Set(['cards', 'compact']);
 const VALID_ANIME_SORTS = new Set(['default', 'rating', 'episodes', 'name']);
 const VALID_MANGA_SORTS = new Set(['default', 'rating', 'chapters', 'name']);
 const VALID_AI_PROVIDERS = new Set(['local', 'gemini']);
+const VALID_CATEGORY_SYSTEMS = new Set<CategorySystem>(['legacy', 'expanded']);
 
 export function createDefaultUserSyncState(updatedAt = ''): UserSyncState {
   return {
@@ -42,6 +44,8 @@ export function createDefaultUserSyncState(updatedAt = ''): UserSyncState {
     },
     stremioDismissedFingerprint: null,
     stremioManualLinks: {},
+    contentFilterAllowlist: [],
+    contentFilterBlocklist: [],
     lastSeasonCheckAt: null,
     preferences: {},
     updatedAt,
@@ -169,6 +173,12 @@ function sanitizePreferences(raw: unknown): UserPreferences {
   if (typeof src.notificationsWanted === 'boolean') {
     prefs.notificationsWanted = src.notificationsWanted;
   }
+  if (typeof src.categorySystem === 'string' && VALID_CATEGORY_SYSTEMS.has(src.categorySystem as CategorySystem)) {
+    prefs.categorySystem = src.categorySystem as CategorySystem;
+  }
+  if (typeof src.multiCategoryEnabled === 'boolean') {
+    prefs.multiCategoryEnabled = src.multiCategoryEnabled;
+  }
   return prefs;
 }
 
@@ -192,6 +202,12 @@ export function sanitizeUserSyncState(raw: unknown, updatedAtFallback = new Date
       ? src.lastSeasonCheckAt
       : null;
 
+  const contentFilterBlocklist = sanitizePositiveIntArray(src.contentFilterBlocklist, 2000);
+  const blockSet = new Set(contentFilterBlocklist);
+  const contentFilterAllowlist = sanitizePositiveIntArray(src.contentFilterAllowlist, 2000).filter(
+    id => !blockSet.has(id)
+  );
+
   return {
     schemaVersion: 1,
     deletedTitles: sanitizeStringArray(src.deletedTitles, 5000, 300, true),
@@ -200,6 +216,8 @@ export function sanitizeUserSyncState(raw: unknown, updatedAtFallback = new Date
     stremioIgnored: sanitizeStremioIgnored(src.stremioIgnored),
     stremioDismissedFingerprint: fp,
     stremioManualLinks: sanitizeManualLinks(src.stremioManualLinks),
+    contentFilterAllowlist,
+    contentFilterBlocklist,
     lastSeasonCheckAt: lastCheck,
     preferences: sanitizePreferences(src.preferences),
     updatedAt,

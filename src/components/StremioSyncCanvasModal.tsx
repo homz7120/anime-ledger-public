@@ -13,8 +13,9 @@ import {
   Tv,
   X,
 } from 'lucide-react';
-import { AnimeItem } from '../types';
-import { getCategoryMeta, STATUSES } from '../data/constants';
+import { AnimeItem, CategorySystem } from '../types';
+import { STATUSES } from '../data/constants';
+import { getCategoryMeta } from '../lib/categories';
 import {
   buildStremioDiffFingerprint,
   buildStremioSyncDiff,
@@ -50,6 +51,9 @@ interface StremioSyncCanvasModalProps {
   ) => void;
   onClearIgnored?: () => void;
   onDismissFingerprint?: (fp: string | null) => void;
+  categorySystem?: CategorySystem;
+  contentFilterAllowlist?: number[];
+  contentFilterBlocklist?: number[];
 }
 
 export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
@@ -63,6 +67,9 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
   onIgnoreProposals,
   onClearIgnored,
   onDismissFingerprint,
+  categorySystem = 'expanded' as CategorySystem,
+  contentFilterAllowlist = [],
+  contentFilterBlocklist = [],
 }) => {
   const [authKey, setAuthKey] = useState<string>(() => {
     try {
@@ -166,7 +173,13 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
 
       if (baseDiff.unmatchedWatched.length > 0) {
         setResolvingAnime(true);
-        const verifiedNewAnime = await resolveNewAnimeFromStremio(baseDiff.unmatchedWatched, animeList);
+        const verifiedNewAnime = await resolveNewAnimeFromStremio(baseDiff.unmatchedWatched, animeList, {
+          categorySystem,
+          contentFilterOverrides: {
+            allowlist: contentFilterAllowlist,
+            blocklist: contentFilterBlocklist,
+          },
+        });
         const verifiedStremioIds = new Set(verifiedNewAnime.map(n => n.stremioId));
         const remainingNonAnime = baseDiff.unmatchedWatched.filter(u => !verifiedStremioIds.has(u.id));
         const enrichedDiff: StremioSyncDiff = applyIgnoredFilter({
