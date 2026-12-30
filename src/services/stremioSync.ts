@@ -1,6 +1,6 @@
 /**
- * عميل ومحرّك مطابقة مزامنة Stremio (قراءة الحلقات المعلم عليها بـ صح ✓ فقط).
- * قاعدة صارمة: لا يُنقص أي حلقة ولا يمس الأعمال غير المعلّم عليها في Stremio.
+ * عميل ومحرّك مطابقة مزامنة Stremio (يحتسب أي حلقة تم فتحها أو تشغيلها أو تعليمها بـ صح ✓).
+ * قاعدة صارمة: لا يُنقص أي حلقة ولا يمس الأعمال غير المشغّلة في Stremio.
  */
 import { AnimeCategory, AnimeItem, AnimeStatus, StremioIgnoredStore } from '../types';
 import { applyProgress, normalizeSearchText } from '../lib/animeList';

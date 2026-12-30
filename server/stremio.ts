@@ -99,33 +99,45 @@ export function extractStremioWatchedItems(rawLibrary: unknown): StremioWatchedI
     const type = typeof item.type === 'string' ? item.type.toLowerCase() : 'series';
     const state = item.state && typeof item.state === 'object' ? item.state : {};
 
-    let watchedCount = 0;
-    let lastVideoId: string | null =
+    const stateVideoId =
       typeof state.video_id === 'string' && state.video_id.trim() ? state.video_id.trim() : null;
+    let watchedVideoId: string | null = null;
+    let watchedCount = 0;
 
     if (typeof state.watched === 'string' && state.watched.trim()) {
       const parsed = parseStremioWatchedBitfield(state.watched);
       watchedCount = parsed.watchedCount;
-      if (parsed.lastVideoId) lastVideoId = parsed.lastVideoId;
+      if (parsed.lastVideoId) watchedVideoId = parsed.lastVideoId;
     }
+
+    const lastVideoId = stateVideoId || watchedVideoId;
 
     const flagged = Number(state.flaggedWatched) > 0 || state.flaggedWatched === true;
     const times = Number(state.timesWatched) > 0;
     const timeOffset = Number(state.timeOffset) > 0;
-    const hasVideoOpened = Boolean(lastVideoId);
+    const overallTimeWatched = Number(state.overallTimeWatched) > 0;
+    const hasVideoOpened = Boolean(stateVideoId || watchedVideoId);
     const hasLastWatched = typeof state.lastWatched === 'string' && Boolean(state.lastWatched.trim());
     const stateEp = Number(state.episode) > 0 ? Math.floor(Number(state.episode)) : 0;
-    const videoEp = parseEpisodeFromVideoId(lastVideoId);
+    const stateVideoEp = parseEpisodeFromVideoId(stateVideoId);
+    const watchedVideoEp = parseEpisodeFromVideoId(watchedVideoId);
 
     const anyWatchActivity =
-      watchedCount > 0 || flagged || times || timeOffset || hasVideoOpened || hasLastWatched || stateEp > 0;
+      watchedCount > 0 ||
+      flagged ||
+      times ||
+      timeOffset ||
+      overallTimeWatched ||
+      hasVideoOpened ||
+      hasLastWatched ||
+      stateEp > 0;
 
     if (!anyWatchActivity) continue;
 
     if (type === 'movie') {
       watchedCount = Math.max(watchedCount, 1);
     } else {
-      watchedCount = Math.max(watchedCount, videoEp, stateEp, 1);
+      watchedCount = Math.max(watchedCount, stateVideoEp, watchedVideoEp, stateEp, 1);
     }
 
     results.push({

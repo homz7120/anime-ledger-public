@@ -180,4 +180,95 @@ describe('Stremio watched parser and monotonic sync diff', () => {
     expect(diff.proposals).toEqual([]);
     expect(diff.unchangedMatchedCount).toBe(1);
   });
+
+  it('counts opened episodes with video_id even when timeOffset is 0 and flaggedWatched is 0', () => {
+    const raw = [
+      {
+        _id: 'tt555',
+        name: 'Opened Only Anime',
+        type: 'series',
+        removed: false,
+        state: {
+          video_id: 'tt555:1:1',
+          timeOffset: 0,
+          flaggedWatched: 0,
+          timesWatched: 0,
+          watched: '',
+        },
+      },
+      {
+        _id: 'tt556',
+        name: 'Opened Beyond Bitfield',
+        type: 'series',
+        removed: false,
+        state: {
+          video_id: 'tt556:1:6',
+          timeOffset: 0,
+          flaggedWatched: 0,
+          watched: makeWatchedString('tt556:1:5', 25, [0, 1, 2, 3, 4]),
+        },
+      },
+      {
+        _id: 'tt557',
+        name: 'Never Opened Library Item',
+        type: 'series',
+        removed: false,
+        state: {
+          video_id: '',
+          timeOffset: 0,
+          overallTimeWatched: 0,
+          timesWatched: 0,
+          flaggedWatched: 0,
+          watched: '',
+        },
+      },
+    ];
+
+    const items = extractStremioWatchedItems(raw);
+    expect(items).toHaveLength(2);
+    expect(items.find(i => i.name === 'Opened Only Anime')).toMatchObject({
+      watchedCount: 1,
+      lastVideoId: 'tt555:1:1',
+    });
+    expect(items.find(i => i.name === 'Opened Beyond Bitfield')).toMatchObject({
+      watchedCount: 6,
+      lastVideoId: 'tt556:1:6',
+    });
+    expect(items.find(i => i.name === 'Never Opened Library Item')).toBeUndefined();
+  });
+
+  it('counts partially opened episodes with timeOffset: 5 or overallTimeWatched > 0', () => {
+    const raw = [
+      {
+        _id: 'tt666',
+        name: 'Five Seconds Played',
+        type: 'series',
+        removed: false,
+        state: {
+          watched: '',
+          timeOffset: 5,
+          flaggedWatched: 0,
+          timesWatched: 0,
+        },
+      },
+      {
+        _id: 'tt667',
+        name: 'Overall Time Watched Only',
+        type: 'series',
+        removed: false,
+        state: {
+          watched: '',
+          timeOffset: 0,
+          overallTimeWatched: 5,
+          flaggedWatched: 0,
+          timesWatched: 0,
+        },
+      },
+    ];
+
+    const items = extractStremioWatchedItems(raw);
+    expect(items).toHaveLength(2);
+    expect(items.find(i => i.name === 'Five Seconds Played')).toMatchObject({ watchedCount: 1 });
+    expect(items.find(i => i.name === 'Overall Time Watched Only')).toMatchObject({ watchedCount: 1 });
+  });
 });
