@@ -2,10 +2,10 @@ import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useSt
 import { AnimeItem, AnimeCategory, AnimeStatus, AppSectionTab, CategorySystem, JikanAnimeResult } from './types';
 import { STATUSES } from './data/constants';
 import {
+  computeCategoryTabCounts,
   getCategoryMeta,
   getEffectiveDisplayCategory,
   inferCategoryFromGenres,
-  isAssignableCategory,
   LEGACY_CATEGORY_ORDER,
   mapCategoryToLegacy,
   matchesCategoryFilter,
@@ -18,7 +18,7 @@ import { useAuthorNews } from './hooks/useAuthorNews';
 import { useGoogleAuth } from './hooks/useGoogleAuth';
 import { useSeasonChecker } from './hooks/useSeasonChecker';
 import { useReleaseNotifications } from './hooks/useReleaseNotifications';
-import { useUserSyncState } from './hooks/useUserSyncState';
+import { resolveMultiCategoryEnabled, useUserSyncState } from './hooks/useUserSyncState';
 import { normalizeSearchText } from './lib/animeList';
 import { searchJikanAnimeList } from './services/jikanApi';
 import {
@@ -112,8 +112,7 @@ export default function App() {
     userSyncState.updatePreferences({ sortBy: next });
   const categorySystem: CategorySystem =
     userSyncState.state.preferences.categorySystem === 'legacy' ? 'legacy' : 'expanded';
-  const multiCategoryEnabled: boolean =
-    userSyncState.state.preferences.multiCategoryEnabled !== false;
+  const multiCategoryEnabled: boolean = resolveMultiCategoryEnabled(userSyncState.state.preferences);
   const setCategorySystemMode = useCallback((next: CategorySystem) => {
     userSyncState.updatePreferences({ categorySystem: next });
     if (next === 'legacy') {
@@ -487,40 +486,10 @@ export default function App() {
   };
 
   // أعداد التصنيفات مع احترام النظام النشط (موسّع / كلاسيكي) وتعدد التصنيفات وعزل «طي الكتمان»
-  const categoryCounts = useMemo<Record<string, number>>(() => {
-    const counts: Record<string, number> = { watchlater: 0 };
-    const bump = (key: string) => {
-      if (!key) return;
-      counts[key] = (counts[key] ?? 0) + 1;
-    };
-
-    for (const anime of animeList) {
-      const primarySlug = normalizeCategorySlug(anime.category || 'misc') || 'misc';
-      if (primarySlug === 'secret') {
-        bump('secret');
-        continue;
-      }
-      const isPlanToWatch =
-        anime.status === 'watchlater' || anime.status === 'upcoming' || primarySlug === 'watchlater';
-      if (isPlanToWatch) bump('watchlater');
-
-      if (categorySystem === 'legacy') {
-        const legacyCat = getEffectiveDisplayCategory(anime, 'legacy');
-        if (legacyCat !== 'watchlater') bump(legacyCat);
-        continue;
-      }
-
-      if (primarySlug !== 'watchlater') bump(primarySlug);
-      if (multiCategoryEnabled) {
-        for (const genre of normalizeAnimeGenres(anime.genres)) {
-          if (genre === primarySlug || genre === 'classic' || genre === 'heavy') continue;
-          if (!isAssignableCategory(genre)) continue;
-          bump(genre);
-        }
-      }
-    }
-    return counts;
-  }, [animeList, categorySystem, multiCategoryEnabled]);
+  const categoryCounts = useMemo<Record<string, number>>(
+    () => computeCategoryTabCounts(animeList, multiCategoryEnabled, categorySystem),
+    [animeList, multiCategoryEnabled, categorySystem]
+  );
 
   // التصنيفات المتاحة ديناميكياً في النسخة العامة: «المشاهدة لاحقاً» دائماً + فقط التصنيفات غير الفارغة
   const availableCategories = useMemo<AnimeCategory[]>(() => {
@@ -615,7 +584,7 @@ export default function App() {
       const primaryCat =
         categorySystem === 'legacy'
           ? String(getEffectiveDisplayCategory(anime, 'legacy'))
-          : anime.category || 'misc';
+          : primarySlug;
 
       if (selectedCategory === 'all') {
         if (primaryCat !== 'watchlater') {

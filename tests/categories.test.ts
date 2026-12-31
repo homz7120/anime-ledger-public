@@ -3,10 +3,12 @@ import type { AnimeItem } from '../src/types';
 import {
   applyApprovedRecategorizations,
   buildRecategorizeProposals,
+  computeCategoryTabCounts,
   evaluateContentBlock,
   findBlockedRecategorizeItems,
   getAssignableCategoryList,
   getEffectiveDisplayCategory,
+  getMatchingCategoriesForItem,
   inferCategoryFromGenres,
   inferCategoryFromText,
   LEGACY_ASSIGNABLE_CATEGORIES,
@@ -15,6 +17,10 @@ import {
   normalizeAnimeGenres,
   type RecategorizeMetadataInput,
 } from '../src/lib/categories';
+import {
+  DEFAULT_MULTI_CATEGORY_ENABLED,
+  resolveMultiCategoryEnabled,
+} from '../src/hooks/useUserSyncState';
 import { AniListClient, clearAniListGenreCache, fetchAniListGenresForItems } from '../src/services/anilist';
 
 const makeAnime = (overrides: Partial<AnimeItem>): AnimeItem => ({
@@ -259,3 +265,112 @@ describe('fetchAniListGenresForItems (batched & cached)', () => {
     expect(second.size).toBe(65);
   });
 });
+
+describe('multi-category default ON, tags, legacy mapping, and single counting in All', () => {
+  it('defaults multiCategoryEnabled to true when no saved preference exists', () => {
+    expect(DEFAULT_MULTI_CATEGORY_ENABLED).toBe(true);
+    expect(resolveMultiCategoryEnabled(undefined)).toBe(true);
+    expect(resolveMultiCategoryEnabled({})).toBe(true);
+    expect(resolveMultiCategoryEnabled({ multiCategoryEnabled: false })).toBe(false);
+  });
+
+  it('places an Action+Mystery work in both tabs across expanded and legacy modes while rendering once in All', () => {
+    const actionMystery = makeAnime({
+      id: 201,
+      nameEn: 'Action Mystery Show',
+      status: 'watching',
+      category: 'action',
+      genres: ['Action', 'Mystery'],
+    });
+    const legacyOverlap = makeAnime({
+      id: 202,
+      nameEn: 'Action SciFi Fantasy',
+      status: 'watching',
+      category: 'action',
+      genres: ['Action', 'Sci-Fi', 'Fantasy'],
+    });
+    const taggedItem = {
+      ...makeAnime({
+        id: 203,
+        nameEn: 'Tagged Detective Action',
+        status: 'watching',
+        category: 'action',
+        genres: ['Action'],
+      }),
+      tags: [
+        { name: 'Detective', rank: 90, category: 'Theme-Other' },
+        { name: 'Ecchi', rank: 95, category: 'Sexual Content' },
+      ],
+    };
+    const secretWatchlater = makeAnime({
+      id: 204,
+      nameEn: 'Secret Item',
+      status: 'watchlater',
+      category: 'secret',
+      genres: ['Action', 'Mystery'],
+    });
+    const library = [actionMystery, legacyOverlap, taggedItem, secretWatchlater];
+
+    // Default ON when multiCategoryEnabled is omitted
+    expect(matchesCategoryFilter(actionMystery, 'action')).toBe(true);
+    expect(matchesCategoryFilter(actionMystery, 'mystery')).toBe(true);
+    expect(matchesCategoryFilter(actionMystery, 'action', undefined, 'legacy')).toBe(true);
+    expect(matchesCategoryFilter(actionMystery, 'psychological', undefined, 'legacy')).toBe(true);
+
+    // Expanded mode: multi ON vs OFF
+    expect(getMatchingCategoriesForItem(actionMystery, true, 'expanded')).toEqual(['action', 'mystery']);
+    expect(matchesCategoryFilter(actionMystery, 'mystery', false, 'expanded')).toBe(false);
+    expect(computeCategoryTabCounts([actionMystery], true, 'expanded')).toEqual({
+      watchlater: 0,
+      action: 1,
+      mystery: 1,
+    });
+    expect(computeCategoryTabCounts([actionMystery], false, 'expanded')).toEqual({
+      watchlater: 0,
+      action: 1,
+    });
+
+    // Legacy mode: multi ON vs OFF + deduplication (Action+Sci-Fi+Fantasy counted ONCE in action)
+    expect(getMatchingCategoriesForItem(actionMystery, true, 'legacy')).toEqual(['action', 'psychological']);
+    expect(matchesCategoryFilter(actionMystery, 'psychological', false, 'legacy')).toBe(false);
+    expect(computeCategoryTabCounts([actionMystery], true, 'legacy')).toEqual({
+      watchlater: 0,
+      action: 1,
+      psychological: 1,
+    });
+    expect(computeCategoryTabCounts([actionMystery], false, 'legacy')).toEqual({
+      watchlater: 0,
+      action: 1,
+    });
+    expect(getMatchingCategoriesForItem(legacyOverlap, true, 'legacy')).toEqual(['action']);
+    expect(computeCategoryTabCounts([legacyOverlap], true, 'legacy').action).toBe(1);
+
+    // Tag-inferred matching & ecchi exclusion
+    expect(matchesCategoryFilter(taggedItem, 'mystery', true, 'expanded')).toBe(true);
+    expect(matchesCategoryFilter(taggedItem, 'psychological', true, 'legacy')).toBe(true);
+    expect(matchesCategoryFilter(taggedItem, 'ecchi', true, 'expanded')).toBe(false);
+    expect(matchesCategoryFilter(taggedItem, 'ecchi', true, 'legacy')).toBe(false);
+
+    // Secret isolation (even when status is watchlater and genres overlap)
+    const expCounts = computeCategoryTabCounts(library, undefined, 'expanded');
+    expect(expCounts.secret).toBe(1);
+    expect(expCounts.watchlater).toBe(0);
+    expect(expCounts.action).toBe(3);
+    expect(expCounts.mystery).toBe(2);
+    expect(expCounts.ecchi).toBeUndefined();
+
+    const legCounts = computeCategoryTabCounts(library, undefined, 'legacy');
+    expect(legCounts.secret).toBe(1);
+    expect(legCounts.watchlater).toBe(0);
+    expect(legCounts.action).toBe(3);
+    expect(legCounts.psychological).toBe(2);
+    expect(legCounts.ecchi).toBeUndefined();
+
+    // "All" view renders/counts each work strictly once in both modes
+    expect(library.filter(item => matchesCategoryFilter(item, 'all', true, 'expanded'))).toHaveLength(4);
+    expect(library.filter(item => matchesCategoryFilter(item, 'all', true, 'legacy'))).toHaveLength(4);
+    expect([actionMystery].map(i => getEffectiveDisplayCategory(i, 'expanded'))).toEqual(['action']);
+    expect([actionMystery].map(i => getEffectiveDisplayCategory(i, 'legacy'))).toEqual(['action']);
+  });
+});
+
