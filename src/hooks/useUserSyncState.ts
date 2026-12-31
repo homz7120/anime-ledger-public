@@ -44,6 +44,20 @@ function sanitizeIdArray(raw: unknown): number[] {
   return Array.from(seen);
 }
 
+export const DEFAULT_MULTI_CATEGORY_ENABLED = true;
+
+export function resolveMultiCategoryEnabled(preferences?: UserPreferences | null): boolean {
+  return preferences?.multiCategoryEnabled !== false;
+}
+
+function normalizePreferences(raw?: UserPreferences | null): UserPreferences {
+  const base = raw && typeof raw === 'object' ? { ...raw } : {};
+  return {
+    ...base,
+    multiCategoryEnabled: resolveMultiCategoryEnabled(base),
+  };
+}
+
 function emptyUserState(): UserSyncState {
   return {
     schemaVersion: 1,
@@ -56,7 +70,7 @@ function emptyUserState(): UserSyncState {
     contentFilterAllowlist: [],
     contentFilterBlocklist: [],
     lastSeasonCheckAt: null,
-    preferences: {},
+    preferences: normalizePreferences(),
     updatedAt: '',
   };
 }
@@ -83,7 +97,11 @@ function hasAnyContent(state: UserSyncState): boolean {
     state.contentFilterAllowlist.length > 0 ||
     state.contentFilterBlocklist.length > 0 ||
     Boolean(state.lastSeasonCheckAt) ||
-    Object.keys(state.preferences).length > 0
+    Object.entries(state.preferences).some(
+      ([key, value]) =>
+        value !== undefined &&
+        !(key === 'multiCategoryEnabled' && value === DEFAULT_MULTI_CATEGORY_ENABLED)
+    )
   );
 }
 
@@ -118,7 +136,7 @@ function loadLegacyInitialState(): UserSyncState {
       contentFilterAllowlist: allowlist,
       contentFilterBlocklist: blocklist,
       lastSeasonCheckAt: typeof saved.lastSeasonCheckAt === 'string' ? saved.lastSeasonCheckAt : null,
-      preferences: saved.preferences && typeof saved.preferences === 'object' ? saved.preferences : {},
+      preferences: normalizePreferences(saved.preferences),
       updatedAt: typeof saved.updatedAt === 'string' ? saved.updatedAt : '',
     };
   }
@@ -155,7 +173,7 @@ function loadLegacyInitialState(): UserSyncState {
     contentFilterAllowlist: [],
     contentFilterBlocklist: [],
     lastSeasonCheckAt: lastSeasonCheckAt || null,
-    preferences,
+    preferences: normalizePreferences(preferences),
     updatedAt: '',
   };
   return migrated;
@@ -336,7 +354,7 @@ export function useUserSyncState(authUserId: string | null = null, authReady = t
             stremioManualLinks: serverState.stremioManualLinks || {},
             contentFilterAllowlist: serverAllow,
             contentFilterBlocklist: serverBlock,
-            preferences: serverState.preferences || {},
+            preferences: normalizePreferences(serverState.preferences),
             updatedAt: serverUpdatedAt || serverState.updatedAt || new Date().toISOString(),
           };
           stateRef.current = normalized;
@@ -733,10 +751,10 @@ export function useUserSyncState(authUserId: string | null = null, authReady = t
           },
           contentFilterAllowlist: mergedAllow,
           contentFilterBlocklist: mergedBlock,
-          preferences: {
+          preferences: normalizePreferences({
             ...prev.preferences,
             ...(partial.preferences || {}),
-          },
+          }),
         };
       });
     },

@@ -510,31 +510,146 @@ export function normalizeAnimeGenres(raw: unknown): string[] {
   return out;
 }
 
+export type CategoryFilterableItem = Pick<AnimeItem, 'category' | 'legacyCategory' | 'genres'> & {
+  tags?: ContentTagInput[] | null;
+};
+
+export type CategoryCountableItem = CategoryFilterableItem & {
+  status?: AnimeItem['status'];
+};
+
+function extractCategoriesFromTags(rawTags: ContentTagInput[] | null | undefined): string[] {
+  if (!Array.isArray(rawTags) || rawTags.length === 0) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const addSlug = (raw: string) => {
+    const slug = normalizeCategorySlug(raw);
+    if (!slug || seen.has(slug) || !isAssignableCategory(slug) || slug === 'classic' || slug === 'heavy') {
+      return;
+    }
+    seen.add(slug);
+    out.push(slug);
+  };
+
+  for (const rawTag of rawTags) {
+    const tag: AniListTag | null =
+      typeof rawTag === 'string'
+        ? rawTag.trim()
+          ? { name: rawTag.trim(), rank: null, category: null }
+          : null
+        : rawTag && typeof rawTag === 'object' && typeof rawTag.name === 'string' && rawTag.name.trim()
+          ? {
+              name: rawTag.name.trim(),
+              rank: typeof rawTag.rank === 'number' && Number.isFinite(rawTag.rank) ? rawTag.rank : null,
+              category: typeof rawTag.category === 'string' ? rawTag.category : null,
+            }
+          : null;
+    if (!tag) continue;
+    if (typeof tag.rank === 'number' && tag.rank < 35) continue;
+    if (String(tag.category || '').toLowerCase().trim() === 'sexual content') continue;
+    const directSlug = normalizeCategorySlug(tag.name);
+    if (directSlug && IGNORED_GENRES.has(directSlug)) continue;
+    if (directSlug && KNOWN_CATEGORY_SET.has(directSlug)) {
+      addSlug(directSlug);
+    }
+    for (const match of mapTagToCandidateCategories(tag)) {
+      addSlug(match.category);
+    }
+  }
+  return out;
+}
+
+export function getMatchingCategoriesForItem(
+  item: CategoryFilterableItem,
+  multiCategoryEnabled: boolean = true,
+  categorySystem: CategorySystem = 'expanded'
+): string[] {
+  const rawPrimary = normalizeCategorySlug(item.category || 'misc') || 'misc';
+  if (rawPrimary === 'secret') return ['secret'];
+  const primary = IGNORED_GENRES.has(rawPrimary) ? 'misc' : rawPrimary;
+
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (cat: string) => {
+    const slug = normalizeCategorySlug(cat);
+    if (!slug || seen.has(slug) || IGNORED_GENRES.has(slug)) return;
+    seen.add(slug);
+    out.push(slug);
+  };
+
+  if (categorySystem === 'legacy') {
+    const effectiveLegacy = getEffectiveDisplayCategory(item, 'legacy');
+    add(effectiveLegacy);
+    if (!multiCategoryEnabled) return out;
+    const cleanGenres = normalizeAnimeGenres(item.genres);
+    const tagCats = extractCategoriesFromTags(item.tags);
+    for (const slug of [...cleanGenres, ...tagCats]) {
+      if (!isAssignableCategory(slug) || slug === 'classic' || slug === 'heavy') continue;
+      const mapped = mapCategoryToLegacy(slug, cleanGenres);
+      if (mapped === 'secret' || mapped === 'watchlater' || mapped === 'classic' || mapped === 'heavy') continue;
+      add(mapped);
+    }
+    return out;
+  }
+
+  add(primary);
+  if (!multiCategoryEnabled) return out;
+  const cleanGenres = normalizeAnimeGenres(item.genres);
+  const tagCats = extractCategoriesFromTags(item.tags);
+  for (const slug of [...cleanGenres, ...tagCats]) {
+    if (!isAssignableCategory(slug) || slug === 'classic' || slug === 'heavy') continue;
+    add(slug);
+  }
+  return out;
+}
+
 /**
  * مطابقة عنصر مع تبويب التصنيف المختار:
  * - في الوضع الأساسي (false): مطابقة حصرية مع التصنيف الأساسي فقط.
- * - في الوضع المتعدد (true): مطابقة مع التصنيف الأساسي أو أي تصنيف فرعي نظيف في genres
- *   دون تكرار الصفوف ودون تسريب أعمال «طي الكتمان» أو عرض تصنيفات محظورة/غير قابلة للتعيين.
+ * - في الوضع المتعدد (true، افتراضي): مطابقة مع التصنيف الأساسي وكل التصنيفات المستنتجة من genres/tags
+ *   في وضعي expanded و legacy (مع تحويل كل تصنيف إلى legacy دون تكرار داخل نفس التبويب)
+ *   ودون تسريب أعمال «طي الكتمان» أو عرض تصنيفات محظورة/غير قابلة للتعيين.
  */
 export function matchesCategoryFilter(
-  item: Pick<AnimeItem, 'category' | 'legacyCategory' | 'genres'>,
+  item: CategoryFilterableItem,
   selectedCategory: AnimeCategory | 'all',
-  multiCategoryEnabled: boolean,
+  multiCategoryEnabled: boolean = true,
   categorySystem: CategorySystem = 'expanded'
 ): boolean {
   if (selectedCategory === 'all') return true;
   const primary = normalizeCategorySlug(item.category || 'misc') || 'misc';
   const target = normalizeCategorySlug(selectedCategory) || String(selectedCategory || '').trim();
+  if (!target || IGNORED_GENRES.has(target)) return false;
   if (primary === 'secret') return target === 'secret';
   if (target === 'secret') return false;
-  if (categorySystem === 'legacy') {
-    if (!LEGACY_CATEGORY_SET.has(target)) return false;
-    return getEffectiveDisplayCategory(item, 'legacy') === target;
+  if (categorySystem === 'legacy' && !LEGACY_CATEGORY_SET.has(target)) return false;
+  return getMatchingCategoriesForItem(item, multiCategoryEnabled, categorySystem).includes(target);
+}
+
+export function computeCategoryTabCounts(
+  items: readonly CategoryCountableItem[],
+  multiCategoryEnabled: boolean = true,
+  categorySystem: CategorySystem = 'expanded'
+): Record<string, number> {
+  const counts: Record<string, number> = { watchlater: 0 };
+  for (const item of items) {
+    const primarySlug = normalizeCategorySlug(item.category || 'misc') || 'misc';
+    if (primarySlug === 'secret') {
+      counts.secret = (counts.secret ?? 0) + 1;
+      continue;
+    }
+    const isPlanToWatch =
+      item.status === 'watchlater' || item.status === 'upcoming' || primarySlug === 'watchlater';
+    if (isPlanToWatch) {
+      counts.watchlater = (counts.watchlater ?? 0) + 1;
+    }
+    const matched = getMatchingCategoriesForItem(item, multiCategoryEnabled, categorySystem);
+    for (const cat of matched) {
+      if (cat === 'watchlater' || cat === 'secret' || IGNORED_GENRES.has(cat)) continue;
+      counts[cat] = (counts[cat] ?? 0) + 1;
+    }
   }
-  if (primary === target) return true;
-  if (!multiCategoryEnabled) return false;
-  if (!isAssignableCategory(target) || target === 'classic' || target === 'heavy') return false;
-  return normalizeAnimeGenres(item.genres).includes(target);
+  return counts;
 }
 
 function pickCategoryByPriority(
