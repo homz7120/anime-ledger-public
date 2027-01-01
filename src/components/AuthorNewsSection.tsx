@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AuthorNewsItem, FollowedAuthor, MangaAuthorInfo, MangaItem, StaffSearchResult } from '../types';
+import { useI18n } from '../lib/i18n';
 
 interface AuthorNewsSectionProps {
   authors: FollowedAuthor[];
@@ -104,6 +105,7 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
   onRefreshNews,
   isAuthorFollowed,
 }) => {
+  const { t, fmtNum, fmtTime, fmtDate } = useI18n();
   const [nameEn, setNameEn] = useState('');
   const [nameJp, setNameJp] = useState('');
   const [selectedStaffId, setSelectedStaffId] = useState<number | null>(null);
@@ -113,7 +115,7 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
   const [staffSearching, setStaffSearching] = useState(false);
   const [activeAuthorFilterId, setActiveAuthorFilterId] = useState<string>('all');
 
-  // اقتراحات تلقائية من كتّاب المانجا الموجودة في قائمة المستخدم وغير المتابَعة بعد
+  // Auto-suggestions from unfollowed authors in user manga list
   const mangaAuthorSuggestions = useMemo(() => {
     const map = new Map<string, { author: MangaAuthorInfo; titles: string[] }>();
     for (const manga of mangaList) {
@@ -182,14 +184,10 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
   }, [newsItems, activeAuthorFilterId]);
 
   const formatNewsDate = (iso: string) => {
-    if (!iso) return 'تاريخ غير محدد';
+    if (!iso) return t('authors.dateUnknown');
     const ms = Date.parse(iso);
-    if (!Number.isFinite(ms)) return 'تاريخ غير محدد';
-    return new Date(ms).toLocaleDateString('ar-AE', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
+    if (!Number.isFinite(ms)) return t('authors.dateUnknown');
+    return fmtDate(ms, { year: 'numeric', month: 'short', day: 'numeric' });
   };
 
   return (
@@ -200,10 +198,10 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
           <div>
             <h2 className="flex items-center gap-2 text-base sm:text-lg font-bold text-purple-200">
               <Newspaper className="h-5 w-5 text-purple-400" />
-              <span>متابعة الكتّاب وأخبار المانجا</span>
+              <span>{t('authors.heading')}</span>
             </h2>
             <p className="mt-1 text-[11px] sm:text-xs text-slate-400 leading-relaxed">
-              يجلب الأخبار من <strong>Anime News Network</strong> و<strong>Crunchyroll News</strong> و<strong>Google News (آخر 30 يوماً)</strong> مع فلترة صارمة لظهور الاسم الكامل للكاتب فقط، وكاش مزدوج 6 ساعات (متصفح + خادم).
+              {t('authors.desc')}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -211,8 +209,8 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
               <span className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-950/70 px-2.5 py-1 text-[10px] text-slate-400">
                 <Clock className="h-3 w-3 text-cyan-400" />
                 <span>
-                  آخر تحديث: {new Date(cachedAt).toLocaleTimeString('ar-AE', { hour: '2-digit', minute: '2-digit' })}
-                  {fromCache ? ' (كاش)' : ''}
+                  {t('authors.lastUpdated', { time: fmtTime(cachedAt) })}
+                  {fromCache ? t('authors.cacheBadge') : ''}
                 </span>
               </span>
             )}
@@ -223,7 +221,7 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
               className="touch-btn inline-flex items-center justify-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-950/40 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-900/50 disabled:opacity-40 cursor-pointer"
             >
               {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-              <span>تحديث الأخبار الآن</span>
+              <span>{t('authors.refreshNow')}</span>
             </button>
           </div>
         </div>
@@ -232,7 +230,7 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
         <form onSubmit={handleAddAuthor} className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block text-[11px] text-slate-300">اسم الكاتب بالإنجليزية (Name EN)</label>
+              <label className="mb-1 block text-[11px] text-slate-300">{t('authors.nameEnLabel')}</label>
               <input
                 type="text"
                 value={nameEn}
@@ -240,12 +238,12 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
                   setNameEn(e.target.value);
                   setSelectedStaffId(null);
                 }}
-                placeholder="مثال: Eiichiro Oda أو Tatsuki Fujimoto"
+                placeholder={t('authors.nameEnPlaceholder')}
                 className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-base sm:text-xs text-slate-100 placeholder-slate-500 focus:border-purple-500 focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] text-slate-300">الاسم باليابانية (اختياري — يقوّي دقة البحث)</label>
+              <label className="mb-1 block text-[11px] text-slate-300">{t('authors.nameJpLabel')}</label>
               <input
                 type="text"
                 value={nameJp}
@@ -253,7 +251,7 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
                   setNameJp(e.target.value);
                   setSelectedStaffId(null);
                 }}
-                placeholder="مثال: 尾田栄一郎 أو 藤本タツキ"
+                placeholder={t('authors.nameJpPlaceholder')}
                 className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-base sm:text-xs text-slate-100 placeholder-slate-500 focus:border-purple-500 focus:outline-none"
               />
             </div>
@@ -267,7 +265,7 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
               className="touch-btn inline-flex items-center justify-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-950/40 px-3 py-1.5 text-[11px] font-medium text-indigo-200 hover:bg-indigo-900/50 disabled:opacity-40 cursor-pointer"
             >
               {staffSearching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
-              <span>بحث تلقائي عن الاسم الياباني عبر AniList</span>
+              <span>{t('authors.lookupJpBtn')}</span>
             </button>
             <button
               type="submit"
@@ -275,13 +273,13 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
               className="touch-btn inline-flex items-center justify-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 px-4 py-1.5 text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
             >
               {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-              <span>إضافة للمتابعة</span>
+              <span>{t('authors.followBtn')}</span>
             </button>
           </div>
 
           {staffResults.length > 0 && (
             <div className="border-t border-slate-800 pt-2.5 space-y-1.5">
-              <div className="text-[10px] font-semibold text-indigo-300">اختر الكاتب لاستيراد الاسم الإنجليزي والياباني معاً:</div>
+              <div className="text-[10px] font-semibold text-indigo-300">{t('authors.pickAuthorHint')}</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                 {staffResults.map(s => (
                   <button
@@ -318,7 +316,7 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-200">
                 <Sparkles className="h-3.5 w-3.5" />
-                <span>كتّاب من قائمة المانجا الخاصة بك ({mangaAuthorSuggestions.length})</span>
+                <span>{t('authors.suggestionsTitle', { count: fmtNum(mangaAuthorSuggestions.length) })}</span>
               </div>
               {mangaAuthorSuggestions.length > 1 && (
                 <button
@@ -326,7 +324,7 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
                   onClick={() => void handleFollowAllSuggested()}
                   className="touch-chip rounded-lg border border-amber-500/30 bg-amber-950/50 px-2.5 py-1 text-[10px] font-semibold text-amber-200 hover:bg-amber-900/60 cursor-pointer"
                 >
-                  متابعة الكل
+                  {t('authors.followAll')}
                 </button>
               )}
             </div>
@@ -358,11 +356,11 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
         <div className="space-y-2">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
             <Users className="h-3.5 w-3.5 text-purple-400" />
-            <span>الكتّاب المتابَعون ({authors.length})</span>
+            <span>{t('authors.followedTitle', { count: fmtNum(authors.length) })}</span>
           </div>
           {authors.length === 0 ? (
             <p className="text-xs text-slate-500 rounded-lg border border-dashed border-slate-800 p-3 text-center">
-              لم تضف أي كاتب للمتابعة بعد. أضف كاتباً بالأعلى أو اضغط «تابع» من بطاقة أي مانجا في تبويب المانجا.
+              {t('authors.emptyFollowed')}
             </p>
           ) : (
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar snap-x sm:flex-wrap pb-1">
@@ -375,7 +373,7 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
                     : 'border border-slate-700 bg-slate-950 text-slate-300 hover:text-white'
                 }`}
               >
-                جميع الأخبار ({newsItems.length})
+                {t('authors.allNews', { count: fmtNum(newsItems.length) })}
               </button>
               {authors.map(author => {
                 const active = activeAuthorFilterId === author.id;
@@ -406,8 +404,8 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
                         if (active) setActiveAuthorFilterId('all');
                         void onUnfollowAuthor(author.id);
                       }}
-                      title="إلغاء متابعة هذا الكاتب"
-                      aria-label={`إلغاء متابعة ${author.name_en}`}
+                      title={t('authors.unfollowTitle')}
+                      aria-label={t('authors.unfollowAria', { name: author.name_en })}
                       className="rounded-full p-1 text-slate-500 hover:bg-rose-950/60 hover:text-rose-300 cursor-pointer"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -431,14 +429,14 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
         {loading && newsItems.length === 0 ? (
           <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-800 bg-slate-900/40 p-10 text-xs text-slate-300">
             <Loader2 className="h-4 w-4 animate-spin text-purple-400" />
-            <span>جارٍ جلب وفلترة آخر أخبار الكتّاب من مصادر RSS النظيفة...</span>
+            <span>{t('authors.loading')}</span>
           </div>
         ) : authors.length > 0 && filteredNews.length === 0 ? (
           <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-10 text-center space-y-2">
             <Newspaper className="mx-auto h-8 w-8 text-slate-600" />
-            <h3 className="text-sm font-bold text-slate-300">لا توجد أخبار مطابقة بالاسم الكامل حالياً</h3>
+            <h3 className="text-sm font-bold text-slate-300">{t('authors.emptyNewsTitle')}</h3>
             <p className="text-[11px] text-slate-500">
-              الفلترة الصارمة تستبعد أي مقال لا يحتوي على الاسم الكامل للكاتب (بالإنجليزي أو الياباني) لمنع الضوضاء. جرّب إضافة الاسم الياباني إن لم يكن مضافاً.
+              {t('authors.emptyNewsDesc')}
             </p>
           </div>
         ) : (
@@ -482,7 +480,7 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
                     rel="noreferrer"
                     className="touch-chip inline-flex items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-950/30 px-2.5 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-900/50"
                   >
-                    <span>قراءة الخبر</span>
+                    <span>{t('authors.readArticle')}</span>
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 </div>

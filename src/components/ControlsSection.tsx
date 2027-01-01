@@ -99,7 +99,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
   };
 
   return (
-    <section className="app-header sticky top-14 sm:top-[60px] z-30 border-b border-purple-900/20 bg-slate-950/90 backdrop-blur-md">
+    <section className="app-header sticky top-14 sm:top-[60px] z-30 border-b border-[var(--app-border)] bg-[var(--app-bg)]/92 backdrop-blur-md">
       <div className="app-container py-2.5 sm:py-3.5 space-y-2.5 sm:space-y-3">
         {/* Search & Main Actions Row */}
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5">
@@ -363,7 +363,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
                 onClick={() => onSelectCategory('all')}
                 className={`touch-chip shrink-0 snap-start px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                   selectedCategory === 'all'
-                    ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30'
+                    ? 'app-accent-btn shadow-sm'
                     : 'bg-slate-900/60 text-slate-400 border border-slate-800 hover:text-slate-200'
                 }`}
               >

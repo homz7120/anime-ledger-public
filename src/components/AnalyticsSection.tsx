@@ -8,7 +8,7 @@ interface AnalyticsSectionProps {
 }
 
 export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList }) => {
-  const { t } = useI18n();
+  const { t, lang, fmtNum, fmtDec, fmtDuration } = useI18n();
   const [copied, setCopied] = useState(false);
 
   let doneEps = 0;
@@ -162,8 +162,7 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList })
       2
     );
 
-    const fullPrompt = `أريدك أن تعمل كمحلل بيانات خبير في الأنمي. هذه هي مصفوفة بيانات أنمياتي بفرمتة JSON:\n\n\`\`\`json\n${jsonStr}\n\`\`\`\n\nأريد منك الإجابة على أي أسئلة أحتاجها بناءً على هذه القائمة وطباعة تقرير ذكي بالإيجابيات. هل أنت مستعد؟`;
-
+    const fullPrompt = `${t('analytics.geminiPromptIntro')}\n\n\`\`\`json\n${jsonStr}\n\`\`\`\n\n${t('analytics.geminiPromptOutro')}`;
     const fallbackCopy = () => {
       const textArea = document.createElement('textarea');
       textArea.value = fullPrompt;
@@ -194,136 +193,115 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList })
     }
   };
 
+  const startedCount = animeList.filter(a => (Number(a.watchedEps) || 0) > 0 || a.seasonProgress?.some(part => (Number(part.watchedEpisodes) || 0) > 0)).length;
+  const bars = [
+    { label: t('analytics.barDone', { count: fmtNum(doneEps) }), pct: Number(donePct) || 0, color: 'var(--app-status-done)' },
+    { label: t('analytics.barWatching', { count: fmtNum(watchingEps) }), pct: Number(watchPct) || 0, color: 'var(--app-status-watching)' },
+    { label: t('analytics.barPaused', { count: fmtNum(pausedEps) }), pct: Number(pausePct) || 0, color: 'var(--app-status-paused)' },
+    { label: t('analytics.barUpcoming', { count: fmtNum(upcomingEps) }), pct: Number(upPct) || 0, color: 'var(--app-status-upcoming)' },
+    { label: t('analytics.barUnwatched', { count: fmtNum(unwatchedEps) }), pct: Number(unwatchedPct) || 0, color: 'var(--app-status-neutral)' },
+  ];
+
   return (
-    <section className="app-container py-5 sm:py-6">
-      <div className="bg-slate-900/80 border border-purple-500/20 rounded-2xl p-4 sm:p-6 backdrop-blur-sm shadow-xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-purple-900/20 pb-4 mb-5">
+    <section className="app-container py-5 sm:py-6" data-lang={lang}>
+      <div className="app-panel border rounded-2xl p-4 sm:p-6 backdrop-blur-sm shadow-lg">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--app-border)] pb-4 mb-5">
           <div className="flex items-center gap-2.5">
-            <BarChart3 className="w-5 h-5 text-purple-400" />
-            <h2 className="text-base sm:text-lg font-semibold text-purple-300">
+            <BarChart3 className="w-5 h-5" style={{ color: 'var(--app-accent-text)' }} />
+            <h2 className="text-base sm:text-lg font-semibold text-[var(--app-text)]">
               {t('analytics.title')}
             </h2>
           </div>
           <button
             onClick={copyGeminiPrompt}
-            className="touch-btn flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-900/30 hover:bg-purple-800/40 border border-purple-500/30 text-purple-300 rounded-lg text-xs font-medium transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
+            className="touch-btn app-accent-soft-btn flex items-center justify-center gap-1.5 px-3 py-1.5 border rounded-lg text-xs font-medium transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
           >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-purple-300" />}
+            {copied ? <Check className="w-3.5 h-3.5" style={{ color: 'var(--app-success-text)' }} /> : <Copy className="w-3.5 h-3.5" />}
             <span>{copied ? t('analytics.copied') : t('analytics.copy')}</span>
           </button>
         </div>
 
-        <p className="mb-4 text-[11px] leading-relaxed text-slate-500">يُحسب المشاهَد من عدّاداتك الفعلية، وليس من الحالة «مكتمل». إجمالي الحلقات المخططة والصادرة مستقلان؛ الصفوف المجهولة لا تُملأ افتراضياً بـ12 حلقة. يستخدم الوقت مدة الحلقة/الفيلم من المصدر عند توفرها وإلا تقدير 23 دقيقة. يتضمن تقرير Gemini المنسوخ تفاصيل المواسم والمصادر وملاحظات التدقيق.</p>
+        <p className="mb-4 text-[11px] sm:text-xs leading-relaxed text-[var(--app-text-muted)]">
+          {t('analytics.desc')}
+        </p>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-center">
           {/* Status Percentages Breakdown */}
           <div className="space-y-3.5">
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-emerald-400 font-medium">مكتمل بالكامل ({doneEps} حلقة)</span>
-                <span className="font-mono tabular-nums text-slate-400">{donePct}%</span>
+            {bars.map(bar => (
+              <div key={bar.label}>
+                <div className="flex justify-between text-xs mb-1 gap-2">
+                  <span className="font-medium" style={{ color: bar.color }}>{bar.label}</span>
+                  <span className="font-mono tabular-nums text-[var(--app-text-muted)]" dir="ltr">
+                    {fmtDec(bar.pct, 1)}%
+                  </span>
+                </div>
+                <div className="h-2 rounded-full overflow-hidden bg-[var(--app-bg)]">
+                  <div
+                    className="h-full transition-all duration-500 rounded-full"
+                    style={{ width: `${Math.min(100, Math.max(0, bar.pct))}%`, backgroundColor: bar.color }}
+                  />
+                </div>
               </div>
-              <div className="h-2 bg-slate-950 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-emerald-400 transition-all duration-500"
-                  style={{ width: `${donePct}%` }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-amber-400 font-medium">قيد المتابعة ({watchingEps} حلقة)</span>
-                <span className="font-mono tabular-nums text-slate-400">{watchPct}%</span>
-              </div>
-              <div className="h-2 bg-slate-950 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-amber-400 transition-all duration-500"
-                  style={{ width: `${watchPct}%` }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-rose-400 font-medium">متوقف / جزئي ({pausedEps} حلقة)</span>
-                <span className="font-mono tabular-nums text-slate-400">{pausePct}%</span>
-              </div>
-              <div className="h-2 bg-slate-950 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-rose-400 transition-all duration-500"
-                  style={{ width: `${pausePct}%` }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-blue-400 font-medium">مواسم قادمة ({upcomingEps} حلقة)</span>
-                <span className="font-mono tabular-nums text-slate-400">{upPct}%</span>
-              </div>
-              <div className="h-2 bg-slate-950 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-blue-400 transition-all duration-500"
-                  style={{ width: `${upPct}%` }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-slate-400 font-medium">غير مسجل كمشاهَد ({unwatchedEps.toLocaleString('ar-EG')} حلقة)</span>
-                <span className="font-mono tabular-nums text-slate-400">{unwatchedPct}%</span>
-              </div>
-              <div className="h-2 bg-slate-950 rounded-full overflow-hidden">
-                <div className="h-full bg-slate-600 transition-all duration-500" style={{ width: `${unwatchedPct}%` }} />
-              </div>
-            </div>
+            ))}
           </div>
 
           {/* Time & Episode Counter Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
-            <div className="bg-slate-950/70 border border-slate-800 p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
-              <Tv className="w-5 h-5 text-violet-400 mb-2" />
-              <div className="text-[11px] sm:text-xs text-slate-400">الأعمال التي شاهدت منها حلقة واحدة على الأقل</div>
-              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-violet-300 mt-1">{animeList.filter(a => (Number(a.watchedEps) || 0) > 0 || a.seasonProgress?.some(part => (Number(part.watchedEpisodes) || 0) > 0)).length.toLocaleString('ar-EG')}</div>
-              <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5">عمل ضمن سجلّك الشخصي</div>
-            </div>
-            <div className="bg-slate-950/70 border border-slate-800 p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
-              <Tv className="w-5 h-5 text-cyan-300 mb-2" />
-              <div className="text-[11px] sm:text-xs text-slate-400">إجمالي الحلقات التلفزيونية المعروفة</div>
-              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-cyan-200 mt-1">{totalExpectedEps.toLocaleString('ar-EG')}</div>
-              <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5">{unknownEpisodeTotals.toLocaleString('ar-EG')} أجزاء/أعمال بلا إجمالي معروف</div>
-            </div>
-            <div className="bg-slate-950/70 border border-slate-800 p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
-              <Check className="w-5 h-5 text-emerald-300 mb-2" />
-              <div className="text-[11px] sm:text-xs text-slate-400">الحلقات المؤكد صدورها في المصادر</div>
-              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-emerald-200 mt-1">{totalConfirmedReleasedEps.toLocaleString('ar-EG')}</div>
-              <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5">{unknownReleaseRows.toLocaleString('ar-EG')} أجزاء/أعمال بلا عدّ إصدار موثوق</div>
-            </div>
-            <div className="bg-slate-950/70 border border-slate-800 p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
-              <Film className="w-5 h-5 text-emerald-400 mb-2" />
-              <div className="text-[11px] sm:text-xs text-slate-400">إجمالي الحلقات المشاهدة فعلياً</div>
-              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-emerald-400 mt-1">
-                {totalWatchedEps.toLocaleString('ar-EG')}
+            <div className="app-inset border p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
+              <Tv className="w-5 h-5 mb-2" style={{ color: 'var(--app-accent-text)' }} />
+              <div className="text-[11px] sm:text-xs text-[var(--app-text-muted)]">{t('analytics.kpiStarted')}</div>
+              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums mt-1" style={{ color: 'var(--app-accent-text)' }}>
+                {fmtNum(startedCount)}
               </div>
-              <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5">حلقة مسجلة في التاريخ</div>
+              <div className="text-[10px] sm:text-[11px] text-[var(--app-text-muted)] mt-0.5">{t('analytics.kpiStartedSub')}</div>
             </div>
-
-            <div className="bg-slate-950/70 border border-slate-800 p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
-              <Film className="w-5 h-5 text-amber-300 mb-2" />
-              <div className="text-[11px] sm:text-xs text-slate-400">أفلام / حلقات خاصة مسجلة كمشاهدة</div>
-              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-amber-200 mt-1">{(watchedFilms + watchedSpecials).toLocaleString('ar-EG')}</div>
-              <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5">{watchedFilms.toLocaleString('ar-EG')} أفلام · {watchedSpecials.toLocaleString('ar-EG')} حلقات خاصة/OVA</div>
-            </div>
-            <div className="bg-slate-950/70 border border-slate-800 p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
-              <Clock className="w-5 h-5 text-sky-400 mb-2" />
-              <div className="text-[11px] sm:text-xs text-slate-400">الوقت المستغرق في المشاهدة</div>
-              <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-sky-400 mt-1">
-                {hours.toLocaleString('ar-EG')} س و {mins} د
+            <div className="app-inset border p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
+              <Tv className="w-5 h-5 mb-2" style={{ color: 'var(--app-info-text)' }} />
+              <div className="text-[11px] sm:text-xs text-[var(--app-text-muted)]">{t('analytics.kpiExpected')}</div>
+              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums mt-1" style={{ color: 'var(--app-info-text)' }}>
+                {fmtNum(totalExpectedEps)}
               </div>
-              <div className="text-[10px] sm:text-[11px] text-sky-400/80 font-mono tabular-nums mt-0.5">
-                (~{days} يوم مشاهدة متصل)
+              <div className="text-[10px] sm:text-[11px] text-[var(--app-text-muted)] mt-0.5">
+                {t('analytics.kpiExpectedSub', { count: fmtNum(unknownEpisodeTotals) })}
+              </div>
+            </div>
+            <div className="app-inset border p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
+              <Check className="w-5 h-5 mb-2" style={{ color: 'var(--app-success-text)' }} />
+              <div className="text-[11px] sm:text-xs text-[var(--app-text-muted)]">{t('analytics.kpiReleased')}</div>
+              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums mt-1" style={{ color: 'var(--app-success-text)' }}>
+                {fmtNum(totalConfirmedReleasedEps)}
+              </div>
+              <div className="text-[10px] sm:text-[11px] text-[var(--app-text-muted)] mt-0.5">
+                {t('analytics.kpiReleasedSub', { count: fmtNum(unknownReleaseRows) })}
+              </div>
+            </div>
+            <div className="app-inset border p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
+              <Film className="w-5 h-5 mb-2" style={{ color: 'var(--app-status-done)' }} />
+              <div className="text-[11px] sm:text-xs text-[var(--app-text-muted)]">{t('analytics.kpiWatched')}</div>
+              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums mt-1" style={{ color: 'var(--app-status-done)' }}>
+                {fmtNum(totalWatchedEps)}
+              </div>
+              <div className="text-[10px] sm:text-[11px] text-[var(--app-text-muted)] mt-0.5">{t('analytics.kpiWatchedSub')}</div>
+            </div>
+            <div className="app-inset border p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
+              <Film className="w-5 h-5 mb-2" style={{ color: 'var(--app-warning-text)' }} />
+              <div className="text-[11px] sm:text-xs text-[var(--app-text-muted)]">{t('analytics.kpiSpecials')}</div>
+              <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums mt-1" style={{ color: 'var(--app-warning-text)' }}>
+                {fmtNum(watchedFilms + watchedSpecials)}
+              </div>
+              <div className="text-[10px] sm:text-[11px] text-[var(--app-text-muted)] mt-0.5">
+                {t('analytics.kpiSpecialsSub', { films: fmtNum(watchedFilms), specials: fmtNum(watchedSpecials) })}
+              </div>
+            </div>
+            <div className="app-inset border p-3.5 sm:p-4 rounded-xl text-center flex flex-col items-center justify-center">
+              <Clock className="w-5 h-5 mb-2" style={{ color: 'var(--app-info-text)' }} />
+              <div className="text-[11px] sm:text-xs text-[var(--app-text-muted)]">{t('analytics.kpiTime')}</div>
+              <div className="text-base sm:text-lg font-bold font-mono tabular-nums mt-1 text-[var(--app-text)]" dir="ltr">
+                {fmtDuration(hours * 60 + mins)}
+              </div>
+              <div className="text-[10px] sm:text-[11px] font-mono tabular-nums mt-0.5" style={{ color: 'var(--app-info-text)' }}>
+                {t('analytics.kpiDays', { days: fmtDec(Number(days) || 0, 1) })}
               </div>
             </div>
           </div>

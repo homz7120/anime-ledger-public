@@ -19,6 +19,7 @@ import {
 } from '../lib/categories';
 import { searchManga } from '../services/mangaApi';
 import { useModalBehavior } from '../hooks/useModalBehavior';
+import { useI18n } from '../lib/i18n';
 
 interface AddMangaModalProps {
   isOpen: boolean;
@@ -33,6 +34,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
   onAddManga,
   categorySystem = 'expanded' as CategorySystem,
 }) => {
+  const { t, fmtNum } = useI18n();
   const [onlineQuery, setOnlineQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<MangaSearchResult[]>([]);
@@ -99,10 +101,10 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
       const results = await searchManga(q);
       setSearchResults(results);
       if (results.length === 0) {
-        setSearchError('لم تُعثر نتائج في AniList أو Jikan. جرّب الاسم الإنجليزي أو الياباني.');
+        setSearchError(t('addManga.noResults'));
       }
     } catch {
-      setSearchError('تعذر الاتصال بخدمة البحث حالياً.');
+      setSearchError(t('addManga.searchError'));
     } finally {
       setIsSearching(false);
     }
@@ -177,12 +179,12 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
       chapters: safeTotal,
       readChapters: safeRead,
       volumes,
-      synopsis: synopsis.trim() || 'تمت إضافتها يدوياً.',
+      synopsis: synopsis.trim() || t('addAnime.manualSynopsisFallback'),
       chapterStopped:
         status === 'done'
           ? null
           : safeRead > 0
-            ? `متوقف عند الفصل ${safeRead}`
+            ? t('card.stoppedAtCh', { num: safeRead })
             : null,
       imageUrl: imageUrl || null,
       malId,
@@ -203,7 +205,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="إضافة مانجا جديدة"
+      aria-label={t('addManga.title')}
     >
       <div
         className="flex max-h-[92dvh] sm:max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-purple-500/30 bg-slate-900 shadow-2xl animate-sheetUp sm:animate-fadeIn"
@@ -212,12 +214,12 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
         <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5 sm:py-4 shrink-0 bg-slate-900">
           <div className="flex items-center gap-2 text-purple-300 text-sm font-semibold min-w-0">
             <BookOpen className="w-4 h-4 sm:w-5 sm:h-5 text-purple-400 shrink-0" />
-            <span className="truncate">إضافة مانجا جديدة (AniList / Jikan Manga)</span>
+            <span className="truncate">{t('addManga.titleFull')}</span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="إغلاق"
+            aria-label={t('common.close')}
             className="touch-btn inline-flex items-center justify-center text-slate-400 hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-800 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
@@ -227,14 +229,14 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4">
           <div className="bg-slate-950/60 p-3.5 sm:p-4 rounded-xl border border-slate-800 space-y-3">
             <label className="text-xs text-slate-300 font-medium block">
-              البحث التلقائي وجلب الفصول والكاتب (بالإنجليزية أو اليابانية):
+              {t('addManga.searchLabel')}
             </label>
             <form onSubmit={handleOnlineSearch} className="flex gap-2">
               <input
                 type="text"
                 value={onlineQuery}
                 onChange={e => setOnlineQuery(e.target.value)}
-                placeholder="مثال: Berserk أو Kagurabachi أو One Piece..."
+                placeholder={t('addManga.searchPlaceholder')}
                 className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500"
               />
               <button
@@ -243,7 +245,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
                 className="touch-btn bg-purple-600 hover:bg-purple-500 text-white px-3.5 py-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1 disabled:opacity-50 cursor-pointer shrink-0"
               >
                 {isSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-                <span>بحث</span>
+                <span>{t('addManga.searchBtn')}</span>
               </button>
             </form>
 
@@ -251,7 +253,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
 
             {searchResults.length > 0 && (
               <div className="space-y-2 mt-3 max-h-48 overflow-y-auto overscroll-contain pe-1">
-                <div className="text-[11px] text-purple-400 font-semibold">اضغط على النتيجة لاستيراد بياناتها وكتّابها تلقائياً:</div>
+                <div className="text-[11px] text-purple-400 font-semibold">{t('addManga.importHint')}</div>
                 {searchResults.map((res, i) => (
                   <div
                     key={`${res.anilistId ?? res.malId ?? i}`}
@@ -264,13 +266,13 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
                     <div className="flex-1 min-w-0">
                       <div className="text-xs font-bold text-slate-200 truncate">{res.nameEn}</div>
                       <div className="text-[10px] text-slate-400 truncate">
-                        {res.chapters > 0 ? `الفصول: ${res.chapters}` : 'مستمرة / غير محدد'}
+                        {res.chapters > 0 ? t('addManga.chaptersLabel', { count: fmtNum(res.chapters) }) : t('addManga.ongoingUnknown')}
                         {res.rating != null ? ` • ★${res.rating}` : ''}
                         {res.authors && res.authors.length > 0 ? ` • ✍️ ${res.authors.map(a => a.nameEn).join(', ')}` : ''}
                       </div>
                     </div>
                     <span className="text-[11px] text-purple-300 font-medium bg-purple-950 px-2.5 py-1 rounded shrink-0">
-                      استيراد
+                    {t('addManga.importBtn')}
                     </span>
                   </div>
                 ))}
@@ -281,18 +283,18 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
           <form id="add-manga-form" onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-xs text-slate-300 block mb-1">الاسم بالعربية / الشائع *</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addManga.nameArLabel')}</label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={e => setName(e.target.value)}
-                  placeholder="اسم المانجا..."
+                  placeholder={t('addManga.nameArPlaceholder')}
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-100 focus:outline-none focus:border-purple-500"
                 />
               </div>
               <div>
-                <label className="text-xs text-slate-300 block mb-1">الاسم بالإنجليزية</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addManga.nameEnLabel')}</label>
                 <input
                   type="text"
                   value={nameEn}
@@ -305,7 +307,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
-                <label className="text-xs text-slate-300 block mb-1">التصنيف</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addManga.categoryLabel')}</label>
                 <select
                   value={category}
                   onChange={e => {
@@ -323,7 +325,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
                 </select>
               </div>
               <div>
-                <label className="text-xs text-slate-300 block mb-1">الحالة</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addManga.statusLabel')}</label>
                 <select
                   value={status}
                   onChange={e => setStatus(e.target.value as AnimeStatus)}
@@ -335,7 +337,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
                 </select>
               </div>
               <div>
-                <label className="text-xs text-slate-300 block mb-1">الفصول (0 = مستمرة)</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addManga.totalChaptersLabel')}</label>
                 <input
                   type="number"
                   min={0}
@@ -345,7 +347,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
                 />
               </div>
               <div>
-                <label className="text-xs text-slate-300 block mb-1">التقييم الشخصي</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addManga.ratingLabel')}</label>
                 <input
                   type="number"
                   step="0.1"
@@ -353,7 +355,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
                   max="10"
                   value={rating}
                   onChange={e => setRating(e.target.value)}
-                  placeholder="اختياري"
+                  placeholder={t('addManga.ratingPlaceholder')}
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-100 font-mono focus:outline-none"
                 />
               </div>
@@ -361,7 +363,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-xs text-slate-300 block mb-1">الفصول التي قرأتها</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addManga.readChaptersLabel')}</label>
                 <input
                   type="number"
                   min={0}
@@ -371,7 +373,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
                 />
               </div>
               <div>
-                <label className="text-xs text-slate-300 block mb-1">الكتّاب المستوردون</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addManga.authorsLabel')}</label>
                 <div className="min-h-[34px] rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-[11px] text-slate-300 flex flex-wrap gap-1 items-center">
                   {authors.length > 0
                     ? authors.map((a, i) => (
@@ -379,18 +381,18 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
                           {a.nameEn}{a.nameJp ? ` (${a.nameJp})` : ''}
                         </span>
                       ))
-                    : <span className="text-slate-500">يُجلب تلقائياً عند البحث</span>}
+                    : <span className="text-slate-500">{t('addManga.authorsAutoHint')}</span>}
                 </div>
               </div>
             </div>
 
             <div>
-              <label className="text-xs text-slate-300 block mb-1">القصة / الوصف</label>
+              <label className="text-xs text-slate-300 block mb-1">{t('addManga.synopsisLabel')}</label>
               <textarea
                 rows={2}
                 value={synopsis}
                 onChange={e => setSynopsis(e.target.value)}
-                placeholder="وصف مختصر للمانجا..."
+                placeholder={t('addManga.synopsisPlaceholder')}
                 className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-base sm:text-xs text-slate-100 focus:outline-none focus:border-purple-500"
               />
             </div>
@@ -403,7 +405,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
             onClick={onClose}
             className="touch-btn px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium cursor-pointer"
           >
-            إلغاء
+            {t('card.cancel')}
           </button>
           <button
             type="submit"
@@ -411,7 +413,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
             className="touch-btn px-5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 shadow-lg shadow-purple-600/30 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>إضافة للمانجا</span>
+            <span>{t('addManga.submitBtn')}</span>
           </button>
         </div>
       </div>

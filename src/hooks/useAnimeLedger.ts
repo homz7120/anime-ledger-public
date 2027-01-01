@@ -1,17 +1,10 @@
-/**
- * حالة السجل وكل عمليات التعديل (إضافة، تقدم، حالة، تقييم، تصنيف، حذف، مواسم).
- *
- * ملاحظة إصلاح: الدوال التي ترجع نتيجة (مثل تحديث التقدم من المساعد) كانت تقرأ
- * النتيجة من داخل setState updater، وهذا لا يُنفَّذ فوراً في React 18+ فكانت ترجع null
- * أحياناً ولا يظهر التنبيه. الآن نحسب القائمة الجديدة من ref متزامن ثم نحفظها.
- */
+/** Ledger state and mutation operations (add, progress, status, rating, category, delete, seasons). */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimeCategory, AnimeItem, AnimeSeasonProgress, AnimeStatus, CategorySystem, LegacyAnimeCategory, SeasonInfo } from '../types';
 import { INITIAL_ANIME_DATA } from '../data/initialAnime';
 import { applyVerifiedEpisodeAudits } from '../data/episodeAudits';
 import {
   applyApprovedRecategorizations,
-  getCategoryMeta,
   getEffectiveDisplayCategory,
   isAssignableCategory,
   LEGACY_ASSIGNABLE_CATEGORIES,
@@ -32,6 +25,7 @@ import {
   safeSet,
   saveList,
 } from '../lib/storage';
+import { getCurrentLanguage, getLocalizedCategoryLabel, tCurrent } from '../lib/i18n';
 import {
   applyProgress,
   applySeasonInfo,
@@ -60,7 +54,7 @@ function loadInitialState(): AnimeItem[] {
     if (shouldSyncMetadata) safeSet(METADATA_SYNC_KEY, 'true');
     return sanitizeAndDeduplicate(synced, INITIAL_ANIME_DATA);
   }
-  // بداية جديدة: لا توجد بيانات قديمة تحتاج ترحيل
+  // Fresh start: no legacy data migration needed
   markMigrationsDone();
   safeSet(METADATA_SYNC_KEY, 'true');
   const corrected = applyVerifiedEpisodeAudits(INITIAL_ANIME_DATA);
@@ -240,7 +234,7 @@ export function useAnimeLedger(
 
   const nextId = () => Math.max(0, ...listRef.current.map(a => a.id || 0)) + 1;
 
-  /* ───── إضافة ───── */
+  /* ───── Add ───── */
 
   const addAnime = useCallback(
     async (anime: NewAnime): Promise<AnimeItem> => {
@@ -248,7 +242,7 @@ export function useAnimeLedger(
       forgetDeleted(newAnime);
       optionsRef.current?.onDeletedRemoved?.([newAnime.name, newAnime.nameEn].filter(Boolean));
       commit(sanitizeAndDeduplicate([newAnime, ...listRef.current]));
-      showToast(`✅ تمت إضافة أنمي "${newAnime.name}" بنجاح!`);
+      showToast(tCurrent('toast.animeAdded', { name: newAnime.name }));
       return newAnime;
     },
     [commit, showToast]
@@ -263,13 +257,13 @@ export function useAnimeLedger(
       const removedTitles = created.flatMap(it => [it.name, it.nameEn].filter(Boolean));
       if (removedTitles.length > 0) optionsRef.current?.onDeletedRemoved?.(removedTitles);
       commit(sanitizeAndDeduplicate([...created, ...listRef.current]));
-      showToast(`🎉 تمت إضافة ${created.length} أعمال أنمي بنجاح!`);
+      showToast(tCurrent('toast.animeBatchAdded', { count: created.length }));
       return created;
     },
     [commit, showToast]
   );
 
-  /* ───── تعديل بالاسم (للمساعد الذكي) ───── */
+  /* ───── Update by title (assistant) ───── */
 
   const updateProgress = useCallback(
     (titleQuery: string, episodeNum?: number | null, newStatus?: AnimeStatus | null): AnimeItem | null => {
@@ -280,7 +274,7 @@ export function useAnimeLedger(
       const copy = [...list];
       copy[idx] = updated;
       commit(copy);
-      showToast(`📝 تم تحديث تقدم أنمي "${updated.name}"!`);
+      showToast(tCurrent('toast.animeProgressUpdated', { name: updated.name }));
       return updated;
     },
     [commit, showToast]
@@ -297,7 +291,7 @@ export function useAnimeLedger(
         const copy = [...list];
         copy[idx] = updated;
         commit(copy);
-        showToast(`📌 تم نقل أنمي "${updated.name}" إلى قائمة "${getCategoryMeta(targetCat).label}"!`);
+        showToast(tCurrent('toast.animeMoved', { name: updated.name, category: getLocalizedCategoryLabel(targetCat, getCurrentLanguage()) }));
         return updated;
       }
       return null;
@@ -318,14 +312,14 @@ export function useAnimeLedger(
         if (nextSlug === effectiveLegacy && (!target.legacyCategory || normalizeCategorySlug(target.legacyCategory) === nextSlug)) return;
         const legacyCategory = nextSlug as LegacyAnimeCategory;
         commit(list.map(a => (a.id === id ? { ...a, legacyCategory } : a)));
-        showToast(`📌 تم نقل "${target.name}" إلى تصنيف "${getCategoryMeta(legacyCategory).label}"!`);
+        showToast(tCurrent('toast.animeMoved', { name: target.name, category: getLocalizedCategoryLabel(legacyCategory, getCurrentLanguage()) }));
         return;
       }
       if (!isAssignableCategory(rawCategory) && nextSlug !== 'misc') return;
       const nextCat = nextSlug as AnimeCategory;
       if (nextCat === normalizeCategorySlug(target.category)) return;
       commit(list.map(a => (a.id === id ? { ...a, category: nextCat } : a)));
-      showToast(`📌 تم نقل "${target.name}" إلى تصنيف "${getCategoryMeta(nextCat).label}"!`);
+      showToast(tCurrent('toast.animeMoved', { name: target.name, category: getLocalizedCategoryLabel(nextCat, getCurrentLanguage()) }));
     },
     [commit, showToast]
   );
@@ -346,15 +340,15 @@ export function useAnimeLedger(
       const totalChanges = updatedCount + genresUpdatedCount;
       if (totalChanges > 0) {
         commit(items);
-        const secretNote = skippedSecretCount > 0 ? ` (تُركت ${skippedSecretCount} أعمال سرية دون تعديل)` : '';
+        const secretNote = skippedSecretCount > 0 ? tCurrent('toast.recatSecretNote', { count: skippedSecretCount }) : '';
         if (updatedCount > 0 && genresUpdatedCount > 0) {
           showToast(
-            `✅ تم تحديث تصنيف ${updatedCount} عمل وحفظ وسوم ${genresUpdatedCount} عمل بأمان دون تغيير أي بيانات أخرى${secretNote}!`
+            tCurrent('toast.recatBoth', { updated: updatedCount, genres: genresUpdatedCount, secret: secretNote })
           );
         } else if (updatedCount > 0) {
-          showToast(`✅ تم تحديث تصنيف ${updatedCount} عمل بأمان دون تغيير أي بيانات أخرى${secretNote}!`);
+          showToast(tCurrent('toast.recatCats', { updated: updatedCount, secret: secretNote }));
         } else {
-          showToast(`✅ تم حفظ وسوم التصنيفات لـ ${genresUpdatedCount} عمل بأمان${secretNote}!`);
+          showToast(tCurrent('toast.recatGenres', { genres: genresUpdatedCount, secret: secretNote }));
         }
       }
       return totalChanges;
@@ -371,13 +365,13 @@ export function useAnimeLedger(
       rememberDeleted(deleted);
       optionsRef.current?.onDeletedAdded?.([deleted.name, deleted.nameEn].filter(Boolean));
       commit(list.filter((_, i) => i !== idx));
-      showToast(`🗑 تم حذف "${deleted.name}" من السجل بنجاح!`);
+      showToast(tCurrent('toast.animeDeletedNamed', { name: deleted.name }));
       return deleted;
     },
     [commit, showToast]
   );
 
-  /* ───── تعديل بالمعرّف (من البطاقات) ───── */
+  /* ───── Update by ID (cards) ───── */
 
   const updateById = useCallback(
     (id: number, fn: (a: AnimeItem) => AnimeItem) => {
@@ -399,7 +393,7 @@ export function useAnimeLedger(
   const updateRating = useCallback(
     (id: number, rating: number | null) => {
       updateById(id, a => ({ ...a, rating }));
-      showToast('★ تم تحديث التقييم بنجاح!');
+      showToast(tCurrent('toast.ratingUpdated'));
     },
     [updateById, showToast]
   );
@@ -412,12 +406,12 @@ export function useAnimeLedger(
         optionsRef.current?.onDeletedAdded?.([target.name, target.nameEn].filter(Boolean));
       }
       commit(listRef.current.filter(a => a.id !== id));
-      showToast('🗑 تم حذف الأنمي من السجل.');
+      showToast(tCurrent('toast.animeDeleted'));
     },
     [commit, showToast]
   );
 
-  /** حفظ حالة الإصدار ومواسم العمل وأعداد حلقاته من AniList مع الإبقاء على تقدم المستخدم. */
+  /** Persist AniList release status, seasons, and episode counts while preserving user progress. */
   const applySeasonResult = useCallback(
     (id: number, info: SeasonInfo, parts?: AnimeSeasonProgress[]) => updateById(id, current => {
       const refreshed = applySeasonInfo(current, info);
@@ -448,7 +442,7 @@ export function useAnimeLedger(
     [updateById]
   );
 
-  /** حفظ تقدم المواسم يدوياً وتجميع إجمالي الحلقات/الصادرة/المشاهدة من التفاصيل نفسها. */
+  /** Save manual season progress and aggregate totals from the breakdown rows. */
   const updateSeasonProgress = useCallback(
     (id: number, parts: AnimeSeasonProgress[]) => updateById(id, current => {
       const safeParts = parts.map((part, index) => {
@@ -460,7 +454,7 @@ export function useAnimeLedger(
         return {
           ...part,
           key: part.key || `manual:${id}:${index}:${Date.now()}`,
-          title: part.title.trim() || `جزء ${index + 1}`,
+          title: part.title.trim() || tCurrent('toast.seasonPartFallback', { num: index + 1 }),
           episodes,
           releasedEpisodes,
           watchedEpisodes,
@@ -490,7 +484,7 @@ export function useAnimeLedger(
     [updateById]
   );
 
-  /** دمج نسخة JSON احتياطية من جهاز آخر، مع إعطاء أولوية لبيانات النسخة المستوردة عند تكرار العمل. */
+  /** Merge a JSON backup from another device, preferring imported fields on duplicates. */
   const mergeBackup = useCallback((items: AnimeItem[]): number => {
     const valid = Array.isArray(items) ? items.filter(item =>
       item && typeof item.name === 'string' && typeof item.nameEn === 'string' &&
@@ -503,7 +497,7 @@ export function useAnimeLedger(
     commit(combined);
     // Keep unrelated deletion markers; otherwise user-deleted seed entries could reappear on next reload.
     markMigrationsDone();
-    showToast(`☁️ تم دمج النسخة الاحتياطية: ${valid.length} سجلّاً والتحقق من التكرار.`);
+    showToast(tCurrent('toast.backupMerged', { count: valid.length }));
     return valid.length;
   }, [commit, showToast]);
 
@@ -512,7 +506,7 @@ export function useAnimeLedger(
     safeRemove(DELETED_KEY);
     optionsRef.current?.onDeletedCleared?.();
     commit(sanitizeAndDeduplicate(INITIAL_ANIME_DATA, INITIAL_ANIME_DATA));
-    showToast('🔄 تم إعادة استعادة السجل الأولي كاملاً!');
+    showToast(tCurrent('toast.ledgerReset'));
   }, [commit, showToast]);
 
   const flushNow = useCallback(() => {

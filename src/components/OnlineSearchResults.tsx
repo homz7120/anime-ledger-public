@@ -1,6 +1,7 @@
 import React from 'react';
 import { JikanAnimeResult } from '../types';
 import { ExternalLink, Globe, Loader2, Plus, Star, X } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 
 interface Props {
   query: string;
@@ -12,6 +13,7 @@ interface Props {
 }
 
 export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, error, onAdd, onClose }) => {
+  const { t, categoryLabel, fmtNum } = useI18n();
   if (!query) return null;
   return (
     <section className="app-container pb-3">
@@ -19,10 +21,10 @@ export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="flex items-center gap-2 text-sm font-bold text-cyan-300">
-              <Globe className="h-4 w-4" /> قائمة البحث المعتمدة (AniList API)
+              <Globe className="h-4 w-4" /> {t('online.title')}
             </h3>
             <p className="mt-1 text-[11px] text-slate-400">
-              نتائج البحث عن «{query}» · AniList أولاً (يستورد المواسم تلقائياً عند الإضافة)، ثم Jikan (MAL)، ثم Kitsu.
+              {t('online.subtitle', { query })}
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -46,7 +48,7 @@ export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, 
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="إغلاق نتائج البحث"
+                aria-label={t('online.closeAria')}
                 className="touch-btn inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-950/70 p-1.5 text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
@@ -56,13 +58,13 @@ export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, 
         </div>
         {loading ? (
           <div className="flex items-center gap-2 py-6 text-xs text-slate-400">
-            <Loader2 className="h-4 w-4 animate-spin text-cyan-400" /> جارٍ البحث في AniList و MyAnimeList...
+            <Loader2 className="h-4 w-4 animate-spin text-cyan-400" /> {t('online.loading')}
           </div>
         ) : error ? (
           <div className="rounded-xl border border-rose-900/40 bg-rose-950/20 p-3 text-xs text-rose-200">{error}</div>
         ) : results.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-400">
-            لم تظهر نتائج موثوقة. جرّب الاسم الإنجليزي أو الياباني، أو افتح البحث مباشرة في AniList.
+            {t('online.empty')}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 min-[1720px]:grid-cols-4 gap-3 sm:gap-4">
@@ -84,7 +86,7 @@ export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, 
                   />
                 ) : (
                   <div className="flex h-24 w-16 shrink-0 items-center justify-center rounded-lg border border-slate-800 bg-slate-900 text-[10px] text-slate-500">
-                    لا توجد صورة
+                    {t('online.noImage')}
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
@@ -110,8 +112,8 @@ export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, 
                     <div className="mt-0.5 truncate text-[10px] text-slate-400">{item.nameAr}</div>
                   )}
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
-                    <span>{item.episodes > 0 ? `${item.episodes} حلقة` : 'الحلقات غير معروفة'}</span>
-                    {item.episodeMinutes ? <span>· {item.episodeMinutes} د/حلقة</span> : null}
+                    <span>{item.episodes > 0 ? t('online.epsCount', { count: fmtNum(item.episodes) }) : t('online.epsUnknown')}</span>
+                    {item.episodeMinutes ? <span>{t('online.minsPerEp', { mins: fmtNum(item.episodeMinutes) })}</span> : null}
                     {item.rating !== null ? (
                       <span className="inline-flex items-center gap-0.5 text-amber-300 font-semibold tabular-nums">
                         <Star className="h-2.5 w-2.5 fill-amber-300" /> {item.rating.toFixed(1)}/10
@@ -137,7 +139,7 @@ export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, 
                     onClick={() => onAdd(item)}
                     className="touch-btn inline-flex items-center justify-center gap-1 rounded-lg bg-cyan-600 px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-cyan-500 cursor-pointer transition-colors"
                   >
-                    <Plus className="h-3.5 w-3.5" /> إضافة
+                    <Plus className="h-3.5 w-3.5" /> {t('online.addBtn')}
                   </button>
                   {item.anilistId ? (
                     <a
@@ -146,7 +148,7 @@ export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, 
                       rel="noreferrer"
                       className="text-[9px] text-slate-500 hover:text-cyan-300"
                     >
-                      عرض المصدر ↗
+                      {t('online.viewSource')}
                     </a>
                   ) : item.malId ? (
                     <a
@@ -155,7 +157,7 @@ export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, 
                       rel="noreferrer"
                       className="text-[9px] text-slate-500 hover:text-cyan-300"
                     >
-                      عرض المصدر ↗
+                      {t('online.viewSource')}
                     </a>
                   ) : null}
                 </div>
@@ -164,7 +166,7 @@ export const OnlineSearchResults: React.FC<Props> = ({ query, results, loading, 
           </div>
         )}
         <p className="text-[10px] text-slate-500">
-          عند إضافة عمل من AniList، يتم جلب معرّف AniList وتفاصيل المواسم تلقائياً في الخلفية عند توفرها.
+          {t('online.footer')}
         </p>
       </div>
     </section>

@@ -1,11 +1,9 @@
-/**
- * تشغيل فحص المواسم الجديدة لكل الأعمال (أو لعمل واحد)، مع شريط تقدم وإلغاء
- * وفحص تلقائي في الخلفية إذا مر أكثر من 3 أيام على آخر فحص.
- */
+/** Runs AniList season checks for all titles or a single title with progress, cancel, and stale auto-refresh. */
 import { MutableRefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimeItem, AnimeSeasonProgress, SeasonInfo } from '../types';
 import { checkSeasons, SeasonCheckTarget } from '../services/anilist';
 import { SEASON_CHECK_KEY, safeGet, safeSet } from '../lib/storage';
+import { tCurrent } from '../lib/i18n';
 
 const AUTO_CHECK_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
 const AUTO_CHECK_DELAY_MS = 1500;
@@ -14,16 +12,16 @@ export interface SeasonCheckProgress {
   running: boolean;
   done: number;
   total: number;
-  /** عمل واحد قيد الفحص (من البطاقة) */
+  /** Single title currently being checked (from card button) */
   singleId: number | null;
   startedAt: number | null;
   error: string | null;
 }
 
-/** الأعمال التي تُفحص: كل شيء ما عدا "طي الكتمان" */
+/** Checkable titles: everything except secret entries */
 export const isCheckable = (a: AnimeItem) => a.category !== 'secret' && !!(a.nameEn || a.name);
 
-/** الأعمال ذات الأولوية في الفحص السريع: قيد المتابعة أو القادم أو غير المفحوصة بعد */
+/** Priority targets for quick check: watching, upcoming, or unchecked titles */
 export const isQuickCheckTarget = (a: AnimeItem) =>
   isCheckable(a) && (
     a.status === 'watching' ||
@@ -63,10 +61,10 @@ export function useSeasonChecker(
 
   const run = useCallback(
     async (items: AnimeItem[], opts: { silent?: boolean; singleId?: number; markTimestamp?: boolean } = {}) => {
-      if (controllerRef.current) return; // فحص آخر قيد التشغيل
+      if (controllerRef.current) return; // Another check is already running
       const targets = items.filter(isCheckable).map(toTarget);
       if (targets.length === 0) {
-        if (!opts.silent) notify('لا توجد أعمال تحتاج إلى فحص سريع حالياً.');
+        if (!opts.silent) notify(tCurrent('toast.seasonNoQuickTargets'));
         return;
       }
 
@@ -99,13 +97,13 @@ export function useSeasonChecker(
             onCheckedAtChange?.(now);
           }
           if (!opts.silent || newsCount > 0) {
-            notify(`📡 اكتمل فحص المواسم (${targets.length} عمل): ${newsCount} عمل لديه جديد`);
+            notify(tCurrent('toast.seasonCheckDone', { total: targets.length, news: newsCount }));
           }
         }
         setProgress(p => ({ ...p, running: false, singleId: null, startedAt: null }));
       } catch (err: any) {
-        setProgress(p => ({ ...p, running: false, singleId: null, startedAt: null, error: err?.message || 'تعذر الاتصال بـ AniList' }));
-        if (!opts.silent) notify('⚠️ تعذر فحص المواسم حالياً، حاول لاحقاً');
+        setProgress(p => ({ ...p, running: false, singleId: null, startedAt: null, error: err?.message || tCurrent('toast.seasonCheckErr') }));
+        if (!opts.silent) notify(tCurrent('toast.seasonCheckFail'));
       } finally {
         controllerRef.current = null;
       }
@@ -145,13 +143,13 @@ export function useSeasonChecker(
     setProgress(p => ({ ...p, running: false, singleId: null, startedAt: null }));
   }, []);
 
-  // فحص تلقائي في الخلفية عند فتح التطبيق إذا كانت البيانات قديمة
+  // Auto-check in background on load when cached check is stale
   useEffect(() => {
     const last = lastCheckedAt ? Date.parse(lastCheckedAt) : 0;
     if (Date.now() - last < AUTO_CHECK_AFTER_MS) return;
     const t = setTimeout(() => run(listRef.current, { silent: true }), AUTO_CHECK_DELAY_MS);
     return () => clearTimeout(t);
-    // يعمل مرة واحدة عند التحميل
+    // Runs once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

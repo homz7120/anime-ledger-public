@@ -7,6 +7,7 @@ import { AnimeItem, AnimeSeasonProgress } from '../types';
 import { fetchAnimeSeasonProgress } from '../services/anilist';
 import { reconcileSeasonProgress } from '../lib/animeList';
 import { useModalBehavior } from '../hooks/useModalBehavior';
+import { tCurrent, useI18n } from '../lib/i18n';
 
 interface Props {
   anime: AnimeItem;
@@ -15,13 +16,13 @@ interface Props {
 }
 
 const FORMAT_LABELS: Record<string, string> = {
-  TV: 'مسلسل تلفزيوني',
-  TV_SHORT: 'موسم قصير',
-  ONA: 'ويب',
+  TV: 'TV',
+  TV_SHORT: 'TV_SHORT',
+  ONA: 'ONA',
   OVA: 'OVA',
-  MOVIE: 'فيلم',
-  SPECIAL: 'حلقة خاصة',
-  CUSTOM: 'جزء مخصص',
+  MOVIE: 'MOVIE',
+  SPECIAL: 'SPECIAL',
+  CUSTOM: 'CUSTOM',
 };
 
 function legacyRow(anime: AnimeItem): AnimeSeasonProgress {
@@ -46,6 +47,7 @@ function clampInt(value: number, max: number): number {
 }
 
 export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave }) => {
+  const { t, fmtNum, fmtDuration } = useI18n();
   const [rows, setRows] = useState<AnimeSeasonProgress[]>(
     () => anime.seasonProgress?.length ? anime.seasonProgress.map(row => ({ ...row })) : [legacyRow(anime)],
   );
@@ -69,7 +71,7 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
 
   const remaining = Math.max(0, metrics.expected - metrics.watched);
   const estimatedMinutes = rows.reduce((sum, row) => sum + Math.max(0, row.watchedEpisodes) * (Number(row.episodeMinutes) >= 1 ? Number(row.episodeMinutes) : 23), 0);
-  const estimatedDuration = `${Math.floor(estimatedMinutes / 60).toLocaleString('ar-EG')} س ${Math.round(estimatedMinutes % 60).toLocaleString('ar-EG')} د`;
+  const estimatedDuration = fmtDuration(estimatedMinutes);
   const percent = metrics.expected > 0
     ? Math.min(100, Math.round(metrics.watched / metrics.expected * 100))
     : 0;
@@ -97,12 +99,12 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
         setDirty(false);
         setError(null);
       } else {
-        setError('لم يعثر AniList على سلسلة مواسم مؤكدة لهذا الاسم. يمكنك تعديل الجزء الحالي أو إضافة المواسم يدوياً.');
+        setError(t('seasonModal.notFound'));
         if (!rows.length) setRows([legacyRow(anime)]);
       }
     } catch (err) {
       if (controller.signal.aborted || requestRef.current !== controller) return;
-      setError(err instanceof Error ? err.message : 'تعذر جلب المواسم الآن. بقيت بياناتك الحالية محفوظة.');
+      setError(err instanceof Error ? err.message : t('seasonModal.fetchError'));
     } finally {
       if (requestRef.current === controller) setLoading(false);
     }
@@ -122,7 +124,7 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
     requestRef.current = controller;
     void loadFromSource(false, controller);
     return () => controller.abort();
-    // تحميل المصدر مرة واحدة لكل عمل مختار فقط، لا عند كل تعديل في النموذج.
+    // Load source metadata once per selected anime, not on every form edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anime.id]);
 
@@ -147,7 +149,7 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
     setRows(current => [...current, {
       key,
       anilistId: null,
-      title: `جزء مخصص ${current.length + 1}`,
+      title: tCurrent('seasonModal.customPart', { num: current.length + 1 }),
       format: 'CUSTOM',
       startDate: null,
       status: 'Manual',
@@ -204,41 +206,41 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 bg-slate-900/80 p-4 sm:p-5">
           <div className="min-w-0">
             <h2 id="season-progress-title" className="flex items-center gap-2 text-base font-bold text-cyan-200 sm:text-lg">
-              <Tv className="h-5 w-5 shrink-0" /> تقدم المواسم والحلقات
+              <Tv className="h-5 w-5 shrink-0" /> {t('seasonModal.title')}
             </h2>
             <p className="mt-1 truncate text-xs text-slate-400">{anime.name} · {anime.nameEn}</p>
-            <p className="mt-1 text-[10px] text-slate-500">التقدم لكل موسم مستقل، ويُجمع تلقائياً في إحصاءات السجل. الأفلام والحلقات الخاصة لا تدخل في إجمالي حلقات المسلسل افتراضياً.</p>
+            <p className="mt-1 text-[10px] text-slate-500">{t('seasonModal.subtitle')}</p>
           </div>
-          <button type="button" onClick={onClose} className="touch-btn inline-flex items-center justify-center rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer shrink-0" aria-label="إغلاق">
+          <button type="button" onClick={onClose} className="touch-btn inline-flex items-center justify-center rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer shrink-0" aria-label={t('common.close')}>
             <X className="h-5 w-5" />
           </button>
         </div>
 
         <div className="grid grid-cols-2 gap-2 border-b border-slate-800 p-3 sm:grid-cols-4 sm:p-4">
           {[
-            { label: 'إجمالي الحلقات المعروفة', value: metrics.expected, icon: <Tv className="h-4 w-4 text-cyan-300" /> },
-            { label: 'الحلقات التي صدرت', value: metrics.released, icon: <DownloadCloud className="h-4 w-4 text-emerald-300" /> },
-            { label: 'شاهدتها', value: metrics.watched, icon: <Check className="h-4 w-4 text-violet-300" /> },
-            { label: 'المتبقي للمشاهدة', value: remaining, icon: <Clock3 className="h-4 w-4 text-amber-300" /> },
-            { label: 'وقت المشاهدة التقديري', value: estimatedDuration, icon: <Clock3 className="h-4 w-4 text-fuchsia-300" /> },
+            { label: t('seasonModal.metricExpected'), value: metrics.expected, icon: <Tv className="h-4 w-4 text-cyan-300" /> },
+            { label: t('seasonModal.metricReleased'), value: metrics.released, icon: <DownloadCloud className="h-4 w-4 text-emerald-300" /> },
+            { label: t('seasonModal.metricWatched'), value: metrics.watched, icon: <Check className="h-4 w-4 text-violet-300" /> },
+            { label: t('seasonModal.metricRemaining'), value: remaining, icon: <Clock3 className="h-4 w-4 text-amber-300" /> },
+            { label: t('seasonModal.metricDuration'), value: estimatedDuration, icon: <Clock3 className="h-4 w-4 text-fuchsia-300" /> },
           ].map(metric => (
             <div key={metric.label} className="rounded-xl border border-slate-800 bg-slate-900/65 p-3">
               <div className="flex items-center gap-1.5 text-[10px] text-slate-400">{metric.icon}{metric.label}</div>
-              <div className="mt-1 text-xl font-bold tabular-nums text-slate-100">{metric.value.toLocaleString('ar-EG')}</div>
+              <div className="mt-1 text-xl font-bold tabular-nums text-slate-100">{typeof metric.value === 'number' ? fmtNum(metric.value) : metric.value}</div>
             </div>
           ))}
         </div>
 
         {unknownReleasedParts > 0 && (
           <p className="px-4 pt-2 text-[10px] leading-relaxed text-amber-200 sm:px-5">
-            عدد الحلقات الصادرة غير متوفر من المصدر لـ {unknownReleasedParts.toLocaleString('ar-EG')} من الأجزاء. يظهر كـ «غير معروف» بدل افتراض صفر أو اعتبار جميع الحلقات المخططة صادرة.
+            {t('seasonModal.unknownReleasedWarn', { count: fmtNum(unknownReleasedParts) })}
           </p>
         )}
 
         <div className="px-4 pt-3 sm:px-5">
           <div className="mb-1 flex items-center justify-between text-[11px]">
-            <span className="text-slate-400">نسبة المشاهدة من إجمالي الحلقات المدرجة</span>
-            <strong className="text-cyan-200">{percent.toLocaleString('ar-EG')}%</strong>
+            <span className="text-slate-400">{t('seasonModal.progressLabel')}</span>
+            <strong className="text-cyan-200">{fmtNum(percent)}%</strong>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-slate-800">
             <div className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-violet-500 transition-all" style={{ width: `${percent}%` }} />
@@ -248,13 +250,13 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-5">
           <button type="button" onClick={refreshFromSource} disabled={loading} className="touch-btn inline-flex items-center gap-1.5 rounded-lg border border-cyan-700/40 bg-cyan-950/35 px-3 py-2 text-[11px] font-medium text-cyan-200 hover:bg-cyan-900/50 disabled:opacity-50 cursor-pointer">
             {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            تحديث المواسم من AniList
+            {t('seasonModal.refreshBtn')}
           </button>
           <button type="button" onClick={addManualPart} className="touch-btn inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-[11px] font-medium text-slate-200 hover:bg-slate-800 cursor-pointer">
-            <Plus className="h-3.5 w-3.5" /> إضافة موسم / أرك يدوي
+            <Plus className="h-3.5 w-3.5" /> {t('seasonModal.addManualBtn')}
           </button>
           <span className="text-[10px] text-slate-500">
-            {loadedFromApi ? 'بيانات المواسم من AniList؛ التقدم محفوظ محلياً.' : 'لم يتم ربط المواسم بعد؛ يمكنك التحرير يدوياً أو جلب البيانات.'}
+            {loadedFromApi ? t('seasonModal.sourceLoaded') : t('seasonModal.sourceManual')}
           </span>
         </div>
 
@@ -276,13 +278,13 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
                       {isMovie ? <Film className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" /> : <Tv className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <strong className="text-xs text-slate-100">#{(index + 1).toLocaleString('ar-EG')}</strong>
-                          <span className="rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 text-[9px] text-slate-400">{FORMAT_LABELS[row.format || ''] || row.format || 'نوع غير معروف'}</span>
-                          <span className={`rounded-md border px-2 py-0.5 text-[9px] ${row.source === 'AniList' ? 'border-cyan-700/35 bg-cyan-950/30 text-cyan-200' : 'border-violet-700/35 bg-violet-950/30 text-violet-200'}`}>{row.source === 'AniList' ? 'AniList' : 'تخصيص يدوي'}</span>
+                          <strong className="text-xs text-slate-100">#{fmtNum(index + 1)}</strong>
+                          <span className="rounded-md border border-slate-700 bg-slate-950 px-2 py-0.5 text-[9px] text-slate-400">{row.format && FORMAT_LABELS[row.format] ? t(`seasonModal.fmt${row.format}` as Parameters<typeof t>[0]) : row.format || t('seasonModal.unknownType')}</span>
+                          <span className={`rounded-md border px-2 py-0.5 text-[9px] ${row.source === 'AniList' ? 'border-cyan-700/35 bg-cyan-950/30 text-cyan-200' : 'border-violet-700/35 bg-violet-950/30 text-violet-200'}`}>{row.source === 'AniList' ? 'AniList' : t('seasonModal.manualBadge')}</span>
                           {row.startDate && <span className="text-[10px] text-slate-500">{row.startDate.slice(0, 4)}</span>}
                         </div>
-                        <input value={row.title} onChange={e => editRow(row.key, { title: e.target.value }, true)} aria-label="عنوان الموسم" className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs font-semibold text-slate-100 focus:border-cyan-500 focus:outline-none" />
-                        {row.status && <div className="mt-1 text-[10px] text-slate-500">حالة المصدر: {row.status}{row.nextEpisode ? ` · الحلقة القادمة ${row.nextEpisode}` : ''}</div>}
+                        <input value={row.title} onChange={e => editRow(row.key, { title: e.target.value }, true)} aria-label={t('seasonModal.titleAria')} className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs font-semibold text-slate-100 focus:border-cyan-500 focus:outline-none" />
+                        {row.status && <div className="mt-1 text-[10px] text-slate-500">{t('seasonModal.sourceStatus', { status: row.status })}{row.nextEpisode ? t('seasonModal.nextEpSuffix', { ep: fmtNum(row.nextEpisode) }) : ''}</div>}
                         <div className="mt-2 h-1.5 max-w-md overflow-hidden rounded-full bg-slate-800">
                           <div className="h-full rounded-full bg-emerald-500" style={{ width: `${donePct}%` }} />
                         </div>
@@ -290,42 +292,42 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
                     </div>
                     <div className="flex items-center gap-2">
                       {row.source === 'Manual' && (
-                        <button onClick={() => removeManualPart(row.key)} className="rounded-md p-1.5 text-rose-300 hover:bg-rose-950/40" title="حذف الجزء اليدوي">
+                        <button onClick={() => removeManualPart(row.key)} className="rounded-md p-1.5 text-rose-300 hover:bg-rose-950/40" title={t('seasonModal.deleteManualAria')}>
                           <Trash2 className="h-4 w-4" />
                         </button>
                       )}
-                      <button onClick={() => completePart(row)} disabled={row.releasedEpisodes === 0 || (row.releasedEpisodes == null && row.status !== 'FINISHED')} title={row.releasedEpisodes === 0 ? 'لم تصدر حلقات بعد بحسب المصدر' : row.releasedEpisodes == null && row.status !== 'FINISHED' ? 'المصدر لا يوفر عدد الحلقات الصادرة' : undefined} className="rounded-md border border-emerald-800/50 px-2 py-1.5 text-[10px] text-emerald-200 hover:bg-emerald-950/30 disabled:cursor-not-allowed disabled:opacity-40">تحديد الحلقات الصادرة كمشاهدة</button>
+                      <button onClick={() => completePart(row)} disabled={row.releasedEpisodes === 0 || (row.releasedEpisodes == null && row.status !== 'FINISHED')} title={row.releasedEpisodes === 0 ? t('seasonModal.markReleasedDisabledNone') : row.releasedEpisodes == null && row.status !== 'FINISHED' ? t('seasonModal.markReleasedDisabledUnknown') : undefined} className="rounded-md border border-emerald-800/50 px-2 py-1.5 text-[10px] text-emerald-200 hover:bg-emerald-950/30 disabled:cursor-not-allowed disabled:opacity-40">{t('seasonModal.markReleasedBtn')}</button>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                     <label className="text-[10px] text-slate-400">
-                      إجمالي حلقات الجزء
+                      {t('seasonModal.partTotalLabel')}
                       <input type="number" min={0} max={10000} value={row.episodes} onChange={e => editRow(row.key, { episodes: Number(e.target.value), releasedEpisodes: row.releasedEpisodes == null ? null : Math.min(row.releasedEpisodes, Number(e.target.value) || 0), watchedEpisodes: Math.min(row.watchedEpisodes, Number(e.target.value) || 0) }, true)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" />
                     </label>
                     <label className="text-[10px] text-slate-400">
-                      الحلقات الصادرة
-                      <input type="number" min={0} max={Math.max(row.episodes, row.releasedEpisodes ?? 0)} value={row.releasedEpisodes ?? ''} placeholder="غير معروف" onChange={e => editRow(row.key, { releasedEpisodes: e.target.value === '' ? null : Number(e.target.value) }, true)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" />
+                      {t('seasonModal.partReleasedLabel')}
+                      <input type="number" min={0} max={Math.max(row.episodes, row.releasedEpisodes ?? 0)} value={row.releasedEpisodes ?? ''} placeholder={t('card.unknown')} onChange={e => editRow(row.key, { releasedEpisodes: e.target.value === '' ? null : Number(e.target.value) }, true)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" />
                     </label>
                     <label className="text-[10px] text-slate-400">
-                      مدة الحلقة بالدقائق (أو مدة الفيلم)
-                      <input type="number" min={1} max={300} value={row.episodeMinutes ?? ''} placeholder="23 تقديري" onChange={e => editRow(row.key, { episodeMinutes: e.target.value === '' ? null : Number(e.target.value) }, true)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" />
+                      {t('seasonModal.partRuntimeLabel')}
+                      <input type="number" min={1} max={300} value={row.episodeMinutes ?? ''} placeholder={t('seasonModal.runtimePlaceholder')} onChange={e => editRow(row.key, { episodeMinutes: e.target.value === '' ? null : Number(e.target.value) }, true)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" />
                     </label>
                     <label className="text-[10px] text-slate-400">
-                      حلقات شاهدتها
+                      {t('seasonModal.partWatchedLabel')}
                       <input type="number" min={0} max={row.episodes > 0 ? Math.max(row.episodes, row.watchedEpisodes) : undefined} value={row.watchedEpisodes} onChange={e => editRow(row.key, { watchedEpisodes: Number(e.target.value) }, false)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100" />
                     </label>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-3 text-[10px] text-slate-500">
-                    <span>وقت هذا الجزء: <b className="text-fuchsia-200">{Math.floor(row.watchedEpisodes * (Number(row.episodeMinutes) >= 1 ? Number(row.episodeMinutes) : 23) / 60).toLocaleString('ar-EG')} س {Math.round(row.watchedEpisodes * (Number(row.episodeMinutes) >= 1 ? Number(row.episodeMinutes) : 23) % 60).toLocaleString('ar-EG')} د</b></span>
-                    <span>{row.episodeMinutes ? 'مدة مصدر/يدوية' : 'الافتراضي 23 دقيقة لكل وحدة مشاهدة'}</span>
+                    <span>{t('seasonModal.partTimeLabel')} <b className="text-fuchsia-200">{fmtDuration(row.watchedEpisodes * (Number(row.episodeMinutes) >= 1 ? Number(row.episodeMinutes) : 23))}</b></span>
+                    <span>{row.episodeMinutes ? t('seasonModal.runtimeSource') : t('seasonModal.runtimeDefault')}</span>
                   </div>
                   <label className="mt-3 flex cursor-pointer items-center gap-2 text-[10px] text-slate-300">
                     <input type="checkbox" checked={row.includeInSeriesTotal} onChange={e => editRow(row.key, { includeInSeriesTotal: e.target.checked }, true)} className="accent-cyan-500" />
-                    احتساب هذا الجزء ضمن إجمالي حلقات السلسلة والإحصاءات
+                    {t('seasonModal.includeInTotal')}
                   </label>
                   {row.releasedEpisodes != null && row.watchedEpisodes > row.releasedEpisodes && (
-                    <div className="mt-2 flex items-center gap-1.5 text-[10px] text-amber-300"><AlertTriangle className="h-3.5 w-3.5" />عدد ما سجلته كمشاهد أكبر من عدد الحلقات الصادرة في المصدر؛ راجع العدد أو بيانات الإصدار.</div>
+                    <div className="mt-2 flex items-center gap-1.5 text-[10px] text-amber-300"><AlertTriangle className="h-3.5 w-3.5" />{t('seasonModal.overWatchedWarn')}</div>
                   )}
                 </article>
               );
@@ -334,11 +336,11 @@ export const SeasonProgressModal: React.FC<Props> = ({ anime, onClose, onSave })
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 bg-slate-900/80 p-3 sm:p-4 safe-pb">
-          <p className="text-[10px] text-slate-500">{dirty ? 'لديك تعديلات لم تُحفظ بعد.' : 'التغييرات لا تُحفظ حتى تضغط حفظ التقدم.'}</p>
+          <p className="text-[10px] text-slate-500">{dirty ? t('seasonModal.dirtyHint') : t('seasonModal.cleanHint')}</p>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={onClose} className="touch-btn rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer">إلغاء</button>
+            <button type="button" onClick={onClose} className="touch-btn rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer">{t('card.cancel')}</button>
             <button type="button" onClick={save} disabled={loading && rows.length === 0} className="touch-btn inline-flex items-center gap-1.5 rounded-lg bg-cyan-700 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-600 disabled:opacity-50 cursor-pointer">
-              <Save className="h-4 w-4" /> حفظ التقدم
+              <Save className="h-4 w-4" /> {t('seasonModal.saveBtn')}
             </button>
           </div>
         </div>

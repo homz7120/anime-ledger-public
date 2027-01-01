@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Cloud, Download, FileUp, HardDrive, Loader2, WifiOff } from 'lucide-react';
 import type { AnimeItem, FollowedAuthor, MangaItem, UserSyncState } from '../types';
 import type { SyncStatus } from '../hooks/useAnimeLedger';
+import { tCurrent, useI18n } from '../lib/i18n';
 
 interface Props {
   animeList: AnimeItem[];
@@ -22,7 +23,7 @@ function validateBackup(data: unknown): AnimeItem[] {
     : data && typeof data === 'object' && Array.isArray((data as { animeList?: unknown }).animeList)
       ? (data as { animeList: unknown[] }).animeList
       : null;
-  if (!rawList) throw new Error('الملف لا يحتوي على قائمة أنمي صالحة.');
+  if (!rawList) throw new Error(tCurrent('backup.importInvalidList'));
 
   return rawList.filter((item): item is AnimeItem => {
     if (!item || typeof item !== 'object') return false;
@@ -130,6 +131,7 @@ export const BackupSyncSection: React.FC<Props> = ({
   syncStatus = 'idle',
   lastSyncedAt,
 }) => {
+  const { t, fmtNum, fmtTime } = useI18n();
   const inputRef = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [isImporting, setIsImporting] = useState(false);
@@ -166,7 +168,7 @@ export const BackupSyncSection: React.FC<Props> = ({
     anchor.click();
     anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setMessage('تم تنزيل نسخة JSON (الإصدار 3 بدون أي مفاتيح أو كلمات مرور). انقلها إلى جهازك الآخر ثم استوردها هناك.');
+    setMessage(t('backup.exportDone'));
   };
 
   const handleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -182,7 +184,7 @@ export const BackupSyncSection: React.FC<Props> = ({
       const authorItems = onImportAuthors ? validateAuthorsBackup(parsed) : [];
       const importedUserState = onImportUserState ? validateUserStateBackup(parsed) : null;
       if (items.length === 0 && mangaItems.length === 0 && authorItems.length === 0 && !importedUserState) {
-        throw new Error('النسخة الاحتياطية فارغة.');
+        throw new Error(t('backup.importEmpty'));
       }
       const count = items.length > 0 ? onImport(items) : 0;
       const mangaCount = mangaItems.length > 0 && onImportManga ? onImportManga(mangaItems) : 0;
@@ -191,10 +193,15 @@ export const BackupSyncSection: React.FC<Props> = ({
         onImportUserState(importedUserState);
       }
       setMessage(
-        `اكتمل الدمج: ${count} أنمي${mangaCount > 0 ? ` و${mangaCount} مانجا` : ''}${authorsCount > 0 ? ` و${authorsCount} كاتب` : ''}${importedUserState ? ' مع تفضيلاتك وروابط Stremio' : ''}. عند تكرار العنوان، تُفضّل بيانات النسخة المستوردة.`
+        t('backup.importMerged', {
+          anime: fmtNum(count),
+          manga: mangaCount > 0 ? t('backup.importMergedManga', { count: fmtNum(mangaCount) }) : '',
+          authors: authorsCount > 0 ? t('backup.importMergedAuthors', { count: fmtNum(authorsCount) }) : '',
+          state: importedUserState ? t('backup.importMergedState') : '',
+        })
       );
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'تعذر قراءة النسخة الاحتياطية.');
+      setMessage(error instanceof Error ? error.message : t('backup.importReadError'));
     } finally {
       setIsImporting(false);
     }
@@ -203,54 +210,77 @@ export const BackupSyncSection: React.FC<Props> = ({
   const statusMeta =
     syncStatus === 'saved'
       ? {
-          icon: <Cloud className="h-3.5 w-3.5 text-emerald-400" />,
+          icon: <Cloud className="h-3.5 w-3.5" style={{ color: 'var(--app-success-text)' }} />,
           text: lastSyncedAt
-            ? `متزامن مع الخادم (${new Date(lastSyncedAt).toLocaleTimeString('ar-AE', { hour: '2-digit', minute: '2-digit' })})`
-            : 'متزامن مع الخادم',
-          cls: 'border-emerald-500/30 bg-emerald-950/40 text-emerald-300',
+            ? t('backup.syncSavedPublicTime', { time: fmtTime(lastSyncedAt) })
+            : t('backup.syncSavedPublic'),
+          style: {
+            backgroundColor: 'var(--app-success-soft)',
+            borderColor: 'var(--app-success-border)',
+            color: 'var(--app-success-text)',
+          },
         }
       : syncStatus === 'saving'
         ? {
-            icon: <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-300" />,
-            text: 'جارٍ الحفظ في الخادم...',
-            cls: 'border-amber-500/30 bg-amber-950/40 text-amber-200',
+            icon: <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: 'var(--app-warning-text)' }} />,
+            text: t('backup.syncSaving'),
+            style: {
+              backgroundColor: 'var(--app-warning-soft)',
+              borderColor: 'var(--app-warning-border)',
+              color: 'var(--app-warning-text)',
+            },
           }
         : {
-            icon: <WifiOff className="h-3.5 w-3.5 text-slate-400" />,
-            text: 'حفظ محلي على هذا الجهاز',
-            cls: 'border-slate-700 bg-slate-950/60 text-slate-400',
+            icon: <WifiOff className="h-3.5 w-3.5 text-[var(--app-text-muted)]" />,
+            text: t('backup.syncOfflinePublic'),
+            style: {
+              backgroundColor: 'var(--app-surface-elevated)',
+              borderColor: 'var(--app-border)',
+              color: 'var(--app-text-muted)',
+            },
           };
 
   return (
     <section className="app-container pb-6">
-      <div className="rounded-2xl border border-emerald-500/20 bg-slate-900/45 p-4 sm:p-5">
+      <div className="app-panel rounded-2xl border p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="flex items-center gap-2 text-sm font-bold text-emerald-300 sm:text-base">
-                <HardDrive className="h-4 w-4" /> حفظ تلقائي بين الأجهزة والنسخ الاحتياطي
+              <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--app-text)] sm:text-base">
+                <HardDrive className="h-4 w-4" style={{ color: 'var(--app-success-text)' }} />
+                <span>{t('backup.titlePublic')}</span>
               </h2>
-              <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${statusMeta.cls}`}>
+              <span
+                className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium"
+                style={statusMeta.style}
+              >
                 {statusMeta.icon}
                 {statusMeta.text}
               </span>
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-              يُحفظ السجل تلقائياً في خادم الموقع ومتصفحك، وتظهر آخر تعديلاتك تلقائياً عند فتح الرابط من الهاتف أو الكمبيوتر. يمكنك أيضاً تنزيل نسخة JSON أو دمجها يدوياً في أي وقت.
+            <p className="mt-1 text-[11px] sm:text-xs leading-relaxed text-[var(--app-text-muted)]">
+              {t('backup.descPublic')}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button onClick={exportBackup} className="touch-btn inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-600 cursor-pointer">
-              <Download className="h-3.5 w-3.5" /> تصدير JSON
+            <button
+              onClick={exportBackup}
+              className="touch-btn app-success-btn inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" /> {t('backup.exportBtn')}
             </button>
-            <button onClick={() => inputRef.current?.click()} disabled={isImporting} className="touch-btn inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-950/40 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/60 disabled:opacity-50 cursor-pointer">
-              <FileUp className="h-3.5 w-3.5" /> {isImporting ? 'جارٍ الاستيراد…' : 'استيراد / دمج'}
+            <button
+              onClick={() => inputRef.current?.click()}
+              disabled={isImporting}
+              className="touch-btn app-success-soft-btn inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              <FileUp className="h-3.5 w-3.5" /> {isImporting ? t('backup.importingBtn') : t('backup.importBtn')}
             </button>
             <input ref={inputRef} type="file" accept="application/json,.json" onChange={handleFile} className="hidden" />
           </div>
         </div>
         {message && (
-          <p className="mt-3 rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-[11px] text-slate-200" role="status">
+          <p className="app-inset mt-3 rounded-lg border px-3 py-2 text-[11px] text-[var(--app-text)]" role="status">
             {message}
           </p>
         )}

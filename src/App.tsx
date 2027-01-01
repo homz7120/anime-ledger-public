@@ -286,7 +286,7 @@ export default function App() {
     setActiveSection,
   ]);
 
-  // فحص تلقائي لمرة واحدة بعد اكتمال المصادقة ومزامنة السجل والحالة السحابية، ويفتح لوحة المعاينة عند وجود تعديلات جديدة غير متجاهلة
+  // One-time auto-check after auth, ledger, and cloud state hydrate; opens review canvas on new updates
   useEffect(() => {
     if (!authReady || !ledger.hydrated || !userSyncState.hydrated) return;
     const sessionScope = authUserId ?? 'anon';
@@ -364,7 +364,7 @@ export default function App() {
     };
   }, [authReady, authUserId, ledger.hydrated, userSyncState.hydrated, ledger.listRef, userSyncState.stateRef]);
 
-  // تقليص الاقتراحات العالقة تلقائياً عند تحديث السجل أو قائمة التجاهل من جهاز آخر دون إعادة فتح النافذة
+  // Prune stale proposals automatically when ledger or ignore list changes across devices
   useEffect(() => {
     setStremioDiff(prev => {
       if (!prev) return prev;
@@ -406,7 +406,7 @@ export default function App() {
         episodeStopped:
           item.proposedStatus === 'done'
             ? null
-            : `متوقف عند الحلقة ${item.watchedEpisodes}`,
+            : t('card.stoppedAtEp', { num: item.watchedEpisodes }),
         imageUrl: item.imageUrl || null,
         malId: item.malId ?? null,
         anilistId: item.anilistId,
@@ -433,13 +433,13 @@ export default function App() {
     ledger.flushNow();
     await userSyncState.flushNow();
 
-    // فحص المواسم تلقائياً للأنميات الجديدة المضافة
+    // Auto-check seasons for newly added anime
     if (addedIds.length > 0) void seasons.checkIds(addedIds, { silent: true });
 
     const parts: string[] = [];
-    if (updates.length > 0) parts.push(`تحديث ${updates.length}`);
-    if (newAnimes.length > 0) parts.push(`إضافة ${newAnimes.length} أنمي جديد`);
-    ledger.showToast(`✅ تم ${parts.join(' و')} من Stremio بنجاح!`);
+    if (updates.length > 0) parts.push(t('toast.stremioUpdatePart', { count: fmtNum(updates.length) }));
+    if (newAnimes.length > 0) parts.push(t('toast.stremioNewPart', { count: fmtNum(newAnimes.length) }));
+    ledger.showToast(t('toast.stremioApplied', { parts: parts.join(t('toast.stremioJoiner')) }));
   };
 
   const handleOnlineSearch = async () => {
@@ -467,10 +467,10 @@ export default function App() {
       }
       setOnlineSearchResults(results);
       if (results.length === 0) {
-        setOnlineSearchError('لم تُرجع AniList أو Jikan أو Kitsu نتائج. جرّب الاسم الإنجليزي أو الياباني أو أعد المحاولة بعد قليل.');
+        setOnlineSearchError(t('online.errorNoResults'));
       }
     } catch {
-      setOnlineSearchError('تعذر الوصول إلى مصادر البحث حالياً. تحقق من الاتصال ثم أعد المحاولة.');
+      setOnlineSearchError(t('online.errorNetwork'));
     } finally {
       setOnlineSearchLoading(false);
     }
@@ -484,7 +484,7 @@ export default function App() {
       (normName && [a.nameEn, a.name].some(name => normalizeSearchText(name) === normName))
     );
     if (exists) {
-      ledger.showToast('هذا العمل موجود بالفعل في سجلك؛ لم تتم إضافة نسخة مكررة.');
+      ledger.showToast(t('toast.animeDuplicate'));
       return;
     }
     const normalizedGenres = normalizeAnimeGenres(item.genres);
@@ -507,7 +507,7 @@ export default function App() {
       mediaFormat: item.format ?? null,
       episodeMinutes: item.episodeMinutes ?? null,
       watchedEps: 0,
-      synopsis: item.synopsis || 'لا يتوفر وصف موثوق حالياً.',
+      synopsis: item.synopsis || t('card.noSynopsis'),
       episodeStopped: null,
       imageUrl: item.imageUrl || null,
       malId: item.malId ?? null,
@@ -520,13 +520,13 @@ export default function App() {
     }
   };
 
-  // أعداد التصنيفات مع احترام النظام النشط (موسّع / كلاسيكي) وتعدد التصنيفات وعزل «طي الكتمان»
+  // Tab counts respecting active category system, multi-category mode, and secret isolation
   const categoryCounts = useMemo<Record<string, number>>(
     () => computeCategoryTabCounts(animeList, multiCategoryEnabled, categorySystem),
     [animeList, multiCategoryEnabled, categorySystem]
   );
 
-  // التصنيفات المتاحة ديناميكياً في النسخة العامة: «المشاهدة لاحقاً» دائماً + فقط التصنيفات غير الفارغة
+  // Dynamically available tabs in public edition: watchlater always + non-empty categories
   const availableCategories = useMemo<AnimeCategory[]>(() => {
     const result: AnimeCategory[] = ['watchlater'];
     if (categorySystem === 'legacy') {
@@ -855,7 +855,7 @@ export default function App() {
           {/* Main Anime Cards Container */}
           <main className="app-container py-5 sm:py-6 space-y-8">
             {animeList.length === 0 ? (
-              <div className="mx-auto max-w-2xl rounded-2xl border border-purple-500/25 bg-gradient-to-b from-slate-900/80 to-slate-950/90 p-6 sm:p-8 text-center shadow-2xl space-y-4">
+              <div className="mx-auto max-w-2xl rounded-2xl border border-purple-500/25 bg-gradient-to-b from-[var(--app-surface)] to-[var(--app-bg)] p-6 sm:p-8 text-center shadow-2xl space-y-4">
                 <div className="text-4xl">✨</div>
                 <h2 className="text-lg sm:text-xl font-bold text-slate-100">
                   {t('empty.welcomeTitle')}

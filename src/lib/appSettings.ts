@@ -4,6 +4,7 @@
  */
 import { applyDocumentLanguage, type Language } from './i18n';
 import { type AIUserConfig, DEFAULT_AI_CONFIG, sanitizeAIConfig } from './aiConfig';
+import type { AnimeStatus } from '../types';
 
 export type ThemePresetId =
   | 'midnight'
@@ -20,8 +21,6 @@ export type FontScaleMode = 'sm' | 'md' | 'lg';
 
 export interface ThemePresetDefinition {
   id: ThemePresetId;
-  labelAr: string;
-  labelEn: string;
   isLight: boolean;
   bg: string;
   surface: string;
@@ -45,100 +44,105 @@ export const THEME_PRESET_ORDER: readonly ThemePresetId[] = [
 export const THEME_PRESETS: Record<ThemePresetId, ThemePresetDefinition> = {
   midnight: {
     id: 'midnight',
-    labelAr: 'منتصف الليل البنفسجي',
-    labelEn: 'Midnight Purple',
     isLight: false,
-    bg: '#020617',
-    surface: '#0f172a',
-    surfaceElevated: '#1e293b',
-    border: '#334155',
+    bg: '#0b101b',
+    surface: '#121927',
+    surfaceElevated: '#1a2436',
+    border: '#293548',
     text: '#f1f5f9',
-    textMuted: '#94a3b8',
-    accent: '#9333ea',
-    accentHover: '#a855f7',
-  },
-  obsidian: {
-    id: 'obsidian',
-    labelAr: 'أوبسيديان AMOLED',
-    labelEn: 'Obsidian AMOLED',
-    isLight: false,
-    bg: '#050507',
-    surface: '#0e0e13',
-    surfaceElevated: '#181822',
-    border: '#2c2c3c',
-    text: '#f4f4f5',
-    textMuted: '#a1a1aa',
+    textMuted: '#a5b4c8',
     accent: '#6366f1',
     accentHover: '#818cf8',
   },
+  obsidian: {
+    id: 'obsidian',
+    isLight: false,
+    bg: '#09090d',
+    surface: '#12131a',
+    surfaceElevated: '#1b1d27',
+    border: '#2b2e3d',
+    text: '#f4f4f6',
+    textMuted: '#a9adb8',
+    accent: '#7c83f5',
+    accentHover: '#989ef8',
+  },
   abyss: {
     id: 'abyss',
-    labelAr: 'المحيط الأزرق',
-    labelEn: 'Abyss Ocean',
     isLight: false,
     bg: '#020c1b',
-    surface: '#0a192f',
-    surfaceElevated: '#112240',
-    border: '#233554',
-    text: '#e6f1ff',
-    textMuted: '#8892b0',
-    accent: '#0891b2',
-    accentHover: '#22d3ee',
+    surface: '#0b192e',
+    surfaceElevated: '#132642',
+    border: '#233b5d',
+    text: '#e8f1fb',
+    textMuted: '#9db2ce',
+    accent: '#0ea5b7',
+    accentHover: '#38c3d4',
   },
   'emerald-night': {
     id: 'emerald-night',
-    labelAr: 'الليل الزمردي',
-    labelEn: 'Emerald Night',
     isLight: false,
-    bg: '#02120e',
-    surface: '#071f18',
-    surfaceElevated: '#0f3026',
-    border: '#1d4d3e',
-    text: '#ecfdf5',
-    textMuted: '#86efac',
-    accent: '#059669',
+    bg: '#071411',
+    surface: '#0d201b',
+    surfaceElevated: '#153029',
+    border: '#23483e',
+    text: '#ecf7f3',
+    textMuted: '#9dc4b7',
+    accent: '#10b981',
     accentHover: '#34d399',
   },
   'crimson-noir': {
     id: 'crimson-noir',
-    labelAr: 'نوار قرمزي',
-    labelEn: 'Crimson Noir',
     isLight: false,
-    bg: '#100408',
-    surface: '#1d0a12',
-    surfaceElevated: '#2c111c',
-    border: '#4c1d31',
-    text: '#fff1f2',
-    textMuted: '#fda4af',
-    accent: '#e11d48',
-    accentHover: '#fb7185',
+    bg: '#12090d',
+    surface: '#1c1016',
+    surfaceElevated: '#281820',
+    border: '#432836',
+    text: '#faf0f2',
+    textMuted: '#c9a6b0',
+    accent: '#d44c6a',
+    accentHover: '#e56c86',
   },
   'slate-light': {
     id: 'slate-light',
-    labelAr: 'نهاري فاتح',
-    labelEn: 'Slate Light',
     isLight: true,
-    bg: '#f1f5f9',
+    bg: '#f3f5f9',
     surface: '#ffffff',
-    surfaceElevated: '#f8fafc',
+    surfaceElevated: '#e9eef6',
     border: '#cbd5e1',
     text: '#0f172a',
     textMuted: '#475569',
-    accent: '#7c3aed',
-    accentHover: '#6d28d9',
+    accent: '#4f46e5',
+    accentHover: '#4338ca',
   },
 };
 
 export const ACCENT_SWATCHES: readonly string[] = [
-  '#9333ea', // Purple
-  '#6366f1', // Indigo
-  '#0891b2', // Cyan
-  '#059669', // Emerald
-  '#e11d48', // Rose
-  '#d97706', // Amber
-  '#2563eb', // Blue
-  '#db2777', // Pink
+  '#6366f1',
+  '#4f46e5',
+  '#0ea5b7',
+  '#10b981',
+  '#d44c6a',
+  '#d97706',
+  '#3b82f6',
+  '#8b5cf6',
 ];
+
+export function getStatusCssVar(status: AnimeStatus): string {
+  switch (status) {
+    case 'done':
+      return 'var(--app-status-done)';
+    case 'watching':
+      return 'var(--app-status-watching)';
+    case 'paused':
+    case 'partial':
+      return 'var(--app-status-paused)';
+    case 'upcoming':
+      return 'var(--app-status-upcoming)';
+    case 'watchlater':
+    default:
+      return 'var(--app-status-later)';
+  }
+}
 
 export interface AppearanceSettings {
   themePreset: ThemePresetId;
@@ -278,7 +282,7 @@ export function sanitizeAppSettings(raw: unknown): AppSettings {
 }
 
 function hexToRgba(hex: string, alpha: number): string {
-  const safe = HEX_COLOR_RE.test(hex) ? hex : '#9333ea';
+  const safe = HEX_COLOR_RE.test(hex) ? hex : '#6366f1';
   const r = parseInt(safe.slice(1, 3), 16);
   const g = parseInt(safe.slice(3, 5), 16);
   const b = parseInt(safe.slice(5, 7), 16);
@@ -286,7 +290,7 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 function adjustBrightness(hex: string, delta: number): string {
-  const safe = HEX_COLOR_RE.test(hex) ? hex : '#9333ea';
+  const safe = HEX_COLOR_RE.test(hex) ? hex : '#6366f1';
   const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
   const r = clamp(parseInt(safe.slice(1, 3), 16) + delta);
   const g = clamp(parseInt(safe.slice(3, 5), 16) + delta);
@@ -303,18 +307,19 @@ export interface ComputedThemeTokens {
 export function buildCssVariablesForSettings(settings: AppSettings): ComputedThemeTokens {
   const { appearance } = settings;
   const preset = THEME_PRESETS[appearance.themePreset] || THEME_PRESETS.midnight;
+  const isLight = preset.isLight;
   const accent = appearance.accentColor || preset.accent;
   const accentHover = appearance.accentColor
-    ? adjustBrightness(accent, preset.isLight ? -20 : 24)
+    ? adjustBrightness(accent, isLight ? -20 : 24)
     : preset.accentHover;
   const bg = appearance.bgColor || preset.bg;
   const surface = appearance.surfaceColor || preset.surface;
   const surfaceElevated = appearance.surfaceColor
-    ? adjustBrightness(surface, preset.isLight ? -10 : 18)
+    ? adjustBrightness(surface, isLight ? -10 : 18)
     : preset.surfaceElevated;
   const border = appearance.borderColor || preset.border;
-  const text = appearance.contrast === 'high' ? (preset.isLight ? '#020617' : '#ffffff') : preset.text;
-  const textMuted = appearance.contrast === 'high' ? (preset.isLight ? '#1e293b' : '#cbd5e1') : preset.textMuted;
+  const text = appearance.contrast === 'high' ? (isLight ? '#020617' : '#ffffff') : preset.text;
+  const textMuted = appearance.contrast === 'high' ? (isLight ? '#1e293b' : '#d5e0ee') : preset.textMuted;
 
   const densityPadding: Record<CardDensity, string> = {
     compact: '0.625rem',
@@ -339,20 +344,57 @@ export function buildCssVariablesForSettings(settings: AppSettings): ComputedThe
     Boolean(appearance.surfaceColor) ||
     Boolean(appearance.borderColor);
 
+  const successBase = isLight ? '#0f8a65' : '#2a9d76';
+  const successHover = isLight ? '#0c7052' : '#34b88a';
+  const infoBase = isLight ? '#2563a8' : '#4b8dd1';
+  const warningBase = isLight ? '#a16b14' : '#c8912f';
+  const dangerBase = isLight ? '#b43850' : '#c8566a';
+
   return {
     isCustomTheme,
-    isLight: preset.isLight,
+    isLight,
     vars: {
       '--app-bg': bg,
       '--app-surface': surface,
       '--app-surface-elevated': surfaceElevated,
       '--app-border': border,
+      '--app-border-subtle': isLight ? 'rgba(15, 23, 42, 0.12)' : 'rgba(148, 163, 184, 0.14)',
       '--app-text': text,
       '--app-text-muted': textMuted,
       '--app-accent': accent,
       '--app-accent-hover': accentHover,
-      '--app-accent-soft': hexToRgba(accent, preset.isLight ? 0.12 : 0.2),
-      '--app-accent-border': hexToRgba(accent, preset.isLight ? 0.35 : 0.45),
+      '--app-accent-soft': hexToRgba(accent, isLight ? 0.12 : 0.18),
+      '--app-accent-border': hexToRgba(accent, isLight ? 0.34 : 0.4),
+      '--app-accent-text': isLight ? adjustBrightness(accent, -24) : adjustBrightness(accent, 92),
+
+      '--app-status-done': isLight ? '#0f8a65' : '#34b88a',
+      '--app-status-watching': isLight ? '#a16b14' : '#d9a13b',
+      '--app-status-paused': isLight ? '#b43850' : '#d96b7e',
+      '--app-status-later': isLight ? '#b45322' : '#d68557',
+      '--app-status-upcoming': isLight ? '#2563a8' : '#5da0e6',
+      '--app-status-neutral': isLight ? '#475569' : '#8fa0b8',
+
+      '--app-success': successBase,
+      '--app-success-hover': successHover,
+      '--app-success-soft': hexToRgba(successBase, isLight ? 0.11 : 0.15),
+      '--app-success-border': hexToRgba(successBase, isLight ? 0.34 : 0.36),
+      '--app-success-text': isLight ? '#0b6b4e' : '#8ce0bf',
+
+      '--app-info': infoBase,
+      '--app-info-soft': hexToRgba(infoBase, isLight ? 0.11 : 0.15),
+      '--app-info-border': hexToRgba(infoBase, isLight ? 0.34 : 0.36),
+      '--app-info-text': isLight ? '#1d4f8a' : '#a6cbf2',
+
+      '--app-warning': warningBase,
+      '--app-warning-soft': hexToRgba(warningBase, isLight ? 0.12 : 0.15),
+      '--app-warning-border': hexToRgba(warningBase, isLight ? 0.34 : 0.36),
+      '--app-warning-text': isLight ? '#8a590c' : '#efd08d',
+
+      '--app-danger': dangerBase,
+      '--app-danger-soft': hexToRgba(dangerBase, isLight ? 0.11 : 0.15),
+      '--app-danger-border': hexToRgba(dangerBase, isLight ? 0.34 : 0.36),
+      '--app-danger-text': isLight ? '#99263d' : '#f3b5c0',
+
       '--app-card-padding': densityPadding[appearance.cardDensity],
       '--app-card-gap': densityGap[appearance.cardDensity],
       '--app-font-scale': fontScales[appearance.fontScale],

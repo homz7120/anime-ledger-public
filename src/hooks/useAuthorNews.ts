@@ -1,12 +1,9 @@
-/**
- * هوك متابعة الكتّاب وأخبارهم مع كاش مزدوج (6 ساعات في localStorage بالمتصفح + 6 ساعات في السيرفر)
- * حتى لا تضيع الأخبار أو يتأثر الأداء عند نوم خادم Render على الخطة المجانية.
- * يتضمن عزلاً صارماً لكل حساب في النسخة العامة لمنع تسرب القائمة بين الحسابات.
- */
+/** Followed-authors news hook with dual 6-hour caching (localStorage + server). */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AuthorNewsItem, FollowedAuthor, MangaAuthorInfo } from '../types';
 import { safeGet, safeRemove, safeSet } from '../lib/storage';
 import { decideHydrationAction } from '../lib/syncPolicy';
+import { tCurrent } from '../lib/i18n';
 
 export const FOLLOWED_AUTHORS_STORAGE_KEY = 'anime_ledger_followed_authors_v1';
 export const AUTHOR_NEWS_CACHE_STORAGE_KEY = 'anime_ledger_author_news_cache_v1';
@@ -184,7 +181,7 @@ export function useAuthorNews(
           return;
         }
         if (!res.ok) {
-          throw new Error('تعذر جلب أخبار الكتّاب من الخادم حالياً.');
+          throw new Error(tCurrent('toast.authorNewsFetchErr'));
         }
         const data = await res.json();
         if (seq !== hydrateSeqRef.current) return;
@@ -302,7 +299,7 @@ export function useAuthorNews(
         }
       } catch (err: any) {
         if (seq === hydrateSeqRef.current && !opts.isFocusRefresh) {
-          setError(err?.message || 'تعذر تحديث الأخبار حالياً.');
+          setError(err?.message || tCurrent('toast.authorNewsRefreshErr'));
         }
       } finally {
         if (seq === hydrateSeqRef.current && !opts.isFocusRefresh) {
@@ -381,7 +378,7 @@ export function useAuthorNews(
     }): Promise<boolean> => {
       const cleanEn = (input.name_en || input.name_jp || '').trim();
       if (!cleanEn || cleanEn.length < 2) {
-        showToast?.('يرجى إدخال اسم الكاتب (حرفين على الأقل).');
+        showToast?.(tCurrent('toast.authorNameTooShort'));
         return false;
       }
       try {
@@ -397,16 +394,16 @@ export function useAuthorNews(
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          throw new Error(data?.error || 'تعذر حفظ الكاتب.');
+          throw new Error(data?.error || tCurrent('toast.authorSaveErr'));
         }
         const nextAuthors: FollowedAuthor[] = Array.isArray(data?.authors) ? data.authors : authorsRef.current;
         const updatedAt = typeof data?.authorsUpdatedAt === 'string' ? data.authorsUpdatedAt : new Date().toISOString();
         commitAuthors(nextAuthors, { dirty: false, updatedAt, markSyncedUser: true });
-        showToast?.(`📰 تمت متابعة الكاتب "${cleanEn}"!`);
+        showToast?.(tCurrent('toast.authorFollowed', { name: cleanEn }));
         void fetchNews({ forceRefresh: true, authorsOverride: nextAuthors });
         return true;
       } catch (err: any) {
-        showToast?.(err?.message || 'تعذر إضافة الكاتب.');
+        showToast?.(err?.message || tCurrent('toast.authorAddErr'));
         return false;
       }
     },
@@ -433,7 +430,7 @@ export function useAuthorNews(
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          throw new Error(data?.error || 'تعذر إزالة الكاتب.');
+          throw new Error(data?.error || tCurrent('toast.authorRemoveErr'));
         }
         const nextAuthors: FollowedAuthor[] = Array.isArray(data?.authors)
           ? data.authors
@@ -455,9 +452,9 @@ export function useAuthorNews(
           setNewsItems(filtered);
           saveBrowserNewsCache(buildClientAuthorsSignature(nextAuthors), filtered, cachedAt);
         }
-        showToast?.('تم إلغاء متابعة الكاتب.');
+        showToast?.(tCurrent('toast.authorUnfollowed'));
       } catch (err: any) {
-        showToast?.(err?.message || 'تعذر إزالة الكاتب.');
+        showToast?.(err?.message || tCurrent('toast.authorRemoveErr'));
       }
     },
     [cachedAt, commitAuthors, newsItems, showToast]

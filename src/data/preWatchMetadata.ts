@@ -1,4 +1,5 @@
 import { AnimeItem } from '../types';
+import type { Language } from '../lib/i18n';
 
 export interface PreWatchMetadata {
   demographic: string;
@@ -147,8 +148,49 @@ const VERIFIED_GLOBAL_SCORES: Record<string, number> = {
   'gintama': 9.0
 };
 
+const ENGLISH_OVERRIDE_METADATA: Array<{ keys: string[]; meta: Omit<PreWatchMetadata, 'globalRating'> & { globalRating: number } }> = [
+  { keys: ['vinland', 'فينلاند'], meta: { demographic: 'Seinen', subGenres: ['Historical', 'War Epics', 'Philosophical Drama', 'Adventure'], toneAndVibe: 'Dark, philosophical, grounded, and epic', pacingAdvisory: 'Measured rising pace with deep character arcs', predictedMatch: 97, globalRating: 8.8 } },
+  { keys: ['cyberpunk', 'edgerunners', 'سايبربانك'], meta: { demographic: 'Seinen / Cyberpunk', subGenres: ['Cyberpunk', 'Dark Sci-Fi', 'Action', 'Tragedy'], toneAndVibe: 'Dark, chaotic, adrenaline-fueled, fast-paced', pacingAdvisory: 'Breakneck pace across 10 intense episodes', predictedMatch: 95, globalRating: 8.6 } },
+  { keys: ['hajime no ippo', 'ippo', 'إيبو'], meta: { demographic: 'Shonen', subGenres: ['Sports & Boxing', 'Action Comedy', 'Perseverance'], toneAndVibe: 'Inspiring, fiery, heartfelt, and funny', pacingAdvisory: 'Balanced pacing with strategic bouts', predictedMatch: 94, globalRating: 8.8 } },
+  { keys: ['wind breaker', 'ويند بريكر'], meta: { demographic: 'Shonen', subGenres: ['Street Fighting', 'Delinquents', 'School', 'Action'], toneAndVibe: 'Energetic, loyal, brotherhood-focused', pacingAdvisory: 'Fast-paced with steady solo and team clashes', predictedMatch: 91, globalRating: 7.9 } },
+  { keys: ['pseudo harem', 'حريم مصطنع'], meta: { demographic: 'Shonen / Romance', subGenres: ['Rom-Com', 'Drama Club', 'School', 'Slice of Life'], toneAndVibe: 'Warm, wholesome, lighthearted, and playful', pacingAdvisory: 'Gentle relaxing pace', predictedMatch: 88, globalRating: 8.1 } },
+  { keys: ['makeine', 'losing heroines', 'ماكيني'], meta: { demographic: 'Shonen / Light Novel', subGenres: ['Rom-Com', 'Slice of Life', 'Literature Club', 'High Production'], toneAndVibe: 'Fresh, witty, comedic, and warm', pacingAdvisory: 'Well-paced with sharp dialogue and animation', predictedMatch: 92, globalRating: 8.2 } },
+  { keys: ['galaxy next door', 'مجرة في الجوار'], meta: { demographic: 'Seinen / Romance', subGenres: ['Cozy Romance', 'Mangaka & Family', 'Light Fantasy', 'Slice of Life'], toneAndVibe: 'Warm, comforting, low-drama', pacingAdvisory: 'Calm healing pace (Iyashikei)', predictedMatch: 86, globalRating: 7.3 } },
+  { keys: ['kimi ni todoke', 'الوصول إليك', 'كيمي ني تودوكي'], meta: { demographic: 'Classic Shojo Masterpiece', subGenres: ['School Romance', 'Slice of Life', 'Friendship & Growth'], toneAndVibe: 'Pure, deeply warm, emotional, and heartfelt', pacingAdvisory: 'Deliberate pace focused on honest connection', predictedMatch: 95, globalRating: 8.0 } },
+  { keys: ['cuckoo', 'kakkou', 'الوقواق'], meta: { demographic: 'Shonen / Romance', subGenres: ['Rom-Com', 'Switched at Birth', 'Arranged Engagement', 'School'], toneAndVibe: 'Lively, playful, upbeat, and spontaneous', pacingAdvisory: 'Quick pace full of comedic misunderstandings', predictedMatch: 88, globalRating: 7.1 } },
+  { keys: ['your name', 'kimi no na wa', 'اسمك', 'يور نيم', 'يورنيم'], meta: { demographic: 'Theatrical Masterpiece (Makoto Shinkai)', subGenres: ['Supernatural Romance', 'Time & Space Drama', 'Body Swap'], toneAndVibe: 'Emotional, sweeping, visually breathtaking', pacingAdvisory: 'Tightly crafted feature-film rhythm', predictedMatch: 98, globalRating: 8.8 } },
+  { keys: ['jojo', 'جوجو'], meta: { demographic: 'Seinen (Ultra Jump)', subGenres: ['Supernatural Powers (Stands)', 'Crime', 'Mystery & Adventure'], toneAndVibe: 'Bizarre, bold, clever, and strategic', pacingAdvisory: 'Gripping pace packed with tactical twists', predictedMatch: 96, globalRating: 8.5 } },
+  { keys: ['code geass', 'كود غياس'], meta: { demographic: 'Seinen / Mature Shonen', subGenres: ['Mecha & War', 'Mind Games & Politics', 'Supernatural', 'Tragedy'], toneAndVibe: 'Epic, brilliant, intense, and complex', pacingAdvisory: 'Rapid pace with dramatic plot reversals', predictedMatch: 98, globalRating: 8.7 } },
+  { keys: ['lord of mysteries', 'لورد الغموض'], meta: { demographic: 'Seinen (Dark Fantasy)', subGenres: ['Victorian Mystery', 'Occult & Cosmic Horror', 'Potions'], toneAndVibe: 'Dark, intricate, mysterious, and awe-inspiring', pacingAdvisory: 'Layered slow burn with grand world-building', predictedMatch: 96, globalRating: 8.7 } },
+  { keys: ['witch hat', 'مرسم قبعة الساحرة'], meta: { demographic: 'Seinen Fantasy', subGenres: ['Classic Magic', 'Fantasy Adventure', 'Hidden Secrets'], toneAndVibe: 'Whimsical yet concealing darker truths', pacingAdvisory: 'Curious exploratory pace with intricate lore', predictedMatch: 95, globalRating: 8.5 } },
+  { keys: ['monster', 'مونستر'], meta: { demographic: 'Seinen', subGenres: ['Psychological Thriller', 'Crime Investigation', 'Moral Drama'], toneAndVibe: 'Dark, grounded, chilling, and complex', pacingAdvisory: 'Slow-burn suspense crafted with precision', predictedMatch: 98, globalRating: 8.9 } },
+  { keys: ['steins;gate', 'steins gate', 'شتاينز غيت'], meta: { demographic: 'Seinen', subGenres: ['Time Travel', 'Sci-Fi', 'Psychological Conspiracy'], toneAndVibe: 'Starts light before escalating into tense suspense', pacingAdvisory: 'Exploratory first half, breathless second half', predictedMatch: 98, globalRating: 9.1 } },
+];
+
+const ENGLISH_CATEGORY_DEFAULTS: Record<string, Omit<PreWatchMetadata, 'globalRating'>> = {
+  heavy: { demographic: 'Seinen / Mature Shonen', subGenres: ['Epic Drama', 'War & Politics', 'Psychological Conflict', 'Strategy'], toneAndVibe: 'Dark, epic, complex, and philosophical', pacingAdvisory: 'Escalating pace charged with tension and twists', predictedMatch: 96 },
+  psychological: { demographic: 'Seinen', subGenres: ['Psychological Mystery', 'Mind Games', 'Thriller', 'Crime'], toneAndVibe: 'Complex, suspenseful, calculating, and sharp', pacingAdvisory: 'Dialogue-driven strategic pacing', predictedMatch: 94 },
+  romance: { demographic: 'Shonen / Shojo / Seinen', subGenres: ['Rom-Com', 'Emotional Drama', 'Slice of Life', 'Character Growth'], toneAndVibe: 'Warm, heartfelt, gentle, and comforting', pacingAdvisory: 'Smooth pace centered on relationship growth', predictedMatch: 91 },
+  action: { demographic: 'Shonen', subGenres: ['Supernatural Battles', 'Magic & Martial Arts', 'Adventure'], toneAndVibe: 'High-energy, heroic, nonstop excitement', pacingAdvisory: 'Fast pace packed with dynamic fights', predictedMatch: 93 },
+  classic: { demographic: 'Classic Series', subGenres: ['Legendary Adventure', 'Nostalgia', 'Historical', 'Heroic Battles'], toneAndVibe: 'Epic, authentic, inspiring, and warm', pacingAdvisory: 'Sweeping pacing across memorable arcs', predictedMatch: 92 },
+  drama: { demographic: 'Seinen / Shojo / Shonen', subGenres: ['Human Drama', 'Character Development', 'Emotional Depth'], toneAndVibe: 'Moving, emotional, reflective, and grounded', pacingAdvisory: 'Balanced pace focused on inner character arcs', predictedMatch: 90 },
+  comedy: { demographic: 'Shonen / Seinen', subGenres: ['Comedy', 'Satire', 'Lighthearted'], toneAndVibe: 'Breezy, funny, upbeat, and refreshing', pacingAdvisory: 'Quick enjoyable pace ideal for unwinding', predictedMatch: 87 },
+  fantasy: { demographic: 'Shonen / Seinen', subGenres: ['Fantasy', 'Magic & Worlds', 'Adventure'], toneAndVibe: 'Imaginative, magical, exploratory', pacingAdvisory: 'Exploratory world-building pace', predictedMatch: 91 },
+  'sci-fi': { demographic: 'Seinen / Shonen', subGenres: ['Sci-Fi', 'Futuristic', 'Technology & Concepts'], toneAndVibe: 'Clever, inventive, mysterious, thought-provoking', pacingAdvisory: 'Escalating pace driven by scientific premise', predictedMatch: 92 },
+  mystery: { demographic: 'Seinen / Shonen', subGenres: ['Mystery', 'Investigation', 'Deduction'], toneAndVibe: 'Intriguing, smart, enigmatic', pacingAdvisory: 'Tight pace revealing clues step by step', predictedMatch: 93 },
+  thriller: { demographic: 'Seinen / Mature Shonen', subGenres: ['Thriller', 'High Tension', 'Plot Twists'], toneAndVibe: 'Tense, gripping, breathless', pacingAdvisory: 'Escalating pace with strong cliffhangers', predictedMatch: 93 },
+  horror: { demographic: 'Seinen (Horror)', subGenres: ['Horror', 'Dark Atmosphere', 'Psychological Dread'], toneAndVibe: 'Eerie, grim, unsettling, mysterious', pacingAdvisory: 'Builds dread through mood and sound', predictedMatch: 85 },
+  sports: { demographic: 'Shonen / Seinen', subGenres: ['Sports & Rivalry', 'Teamwork', 'Self-Improvement'], toneAndVibe: 'Fiery, inspiring, energetic, competitive', pacingAdvisory: 'Rhythmic arc between training and big matches', predictedMatch: 91 },
+  'slice-of-life': { demographic: 'Seinen / Shojo / Shonen', subGenres: ['Slice of Life', 'Everyday Stories', 'Calm & Warm'], toneAndVibe: 'Peaceful, warm, cozy, realistic', pacingAdvisory: 'Gentle low-stress pace for relaxed viewing', predictedMatch: 86 },
+  adventure: { demographic: 'Shonen', subGenres: ['Adventure', 'Journey & Discovery', 'Companions'], toneAndVibe: 'Fresh, heroic, full of wonder', pacingAdvisory: 'Steady journey-driven pace across new realms', predictedMatch: 90 },
+  supernatural: { demographic: 'Shonen / Seinen', subGenres: ['Supernatural', 'Spirits & Folklore', 'Strange Phenomena'], toneAndVibe: 'Mysterious blend of everyday and uncanny', pacingAdvisory: 'Gradually unpacks supernatural rules', predictedMatch: 90 },
+  mecha: { demographic: 'Seinen / Shonen', subGenres: ['Mecha', 'Tactical Warfare', 'Human Drama'], toneAndVibe: 'Epic, tactical, serious, gripping', pacingAdvisory: 'Balances mech combat with political intrigue', predictedMatch: 89 },
+  music: { demographic: 'Seinen / Shojo / Shonen', subGenres: ['Music & Performance', 'Ambition', 'Youth Drama'], toneAndVibe: 'Inspiring, emotional, rhythmic', pacingAdvisory: 'Flowing pace punctuated by performances', predictedMatch: 88 },
+  'mahou-shoujo': { demographic: 'Shojo / Seinen', subGenres: ['Mahou Shoujo', 'Magic & Transformation', 'Friendship'], toneAndVibe: 'Enchanting, bright or darkly poignant', pacingAdvisory: 'Balanced blend of magic and character growth', predictedMatch: 86 },
+};
+
 // Helper to determine or estimate accurate metadata for un-watched / plan-to-watch anime
-export function getAnimeMetadata(anime: AnimeItem): PreWatchMetadata {
+export function getAnimeMetadata(anime: AnimeItem, lang: Language = 'ar'): PreWatchMetadata {
   const nameEnLower = (anime.nameEn || '').toLowerCase().trim();
   const nameArLower = (anime.name || '').toLowerCase().trim();
   const category = anime.category || 'misc';
@@ -157,7 +199,6 @@ export function getAnimeMetadata(anime: AnimeItem): PreWatchMetadata {
   let verifiedGlobal = anime.globalRating || null;
   if (!verifiedGlobal) {
     for (const [key, score] of Object.entries(VERIFIED_GLOBAL_SCORES)) {
-      // حماية: الاسم الفارغ كان يطابق أول مفتاح دائماً
       if (
         (nameEnLower && (nameEnLower.includes(key) || (nameEnLower.length >= 4 && key.includes(nameEnLower)))) ||
         (nameArLower && nameArLower.includes(key))
@@ -176,6 +217,22 @@ export function getAnimeMetadata(anime: AnimeItem): PreWatchMetadata {
       category === 'romance' ? 7.8 :
       category === 'classic' ? 8.2 : 7.6
     );
+  }
+
+  if (lang === 'en') {
+    for (const entry of ENGLISH_OVERRIDE_METADATA) {
+      if (entry.keys.some(k => nameEnLower.includes(k) || nameArLower.includes(k))) {
+        return { ...entry.meta, globalRating: anime.globalRating ?? entry.meta.globalRating };
+      }
+    }
+    const def = ENGLISH_CATEGORY_DEFAULTS[category] || {
+      demographic: 'Shonen',
+      subGenres: ['Adventure', 'Action'],
+      toneAndVibe: 'Energetic, engaging',
+      pacingAdvisory: 'Balanced and enjoyable pace',
+      predictedMatch: 90,
+    };
+    return { ...def, globalRating: verifiedGlobal };
   }
 
   // Specific high-profile database overrides

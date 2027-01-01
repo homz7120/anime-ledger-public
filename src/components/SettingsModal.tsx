@@ -389,7 +389,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <span className="h-3.5 w-3.5 rounded-full" style={{ backgroundColor: preset.accent }} />
                         </div>
                         <div className="text-[11px] font-semibold text-slate-100 truncate">
-                          {lang === 'en' ? preset.labelEn : preset.labelAr}
+                          {t(`theme.${preset.id}`)}
                         </div>
                       </button>
                     );

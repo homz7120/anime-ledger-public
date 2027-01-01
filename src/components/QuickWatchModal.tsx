@@ -3,6 +3,7 @@ import { Dices, Play, Plus, Sparkles, X } from 'lucide-react';
 import { AnimeItem } from '../types';
 import { getCategoryMeta, STATUSES } from '../data/constants';
 import { useModalBehavior } from '../hooks/useModalBehavior';
+import { useI18n } from '../lib/i18n';
 
 type PickerMode = 'all' | 'watching' | 'short' | 'watchlater';
 
@@ -13,12 +14,7 @@ interface QuickWatchModalProps {
   onUpdateEpisode: (id: number, eps: number) => void;
 }
 
-const MODE_LABELS: Record<PickerMode, string> = {
-  all: 'الكل (غير المكتمل)',
-  watching: 'أكمل ما أشاهده',
-  short: 'موسم قصير (≤ 13 حلقة)',
-  watchlater: 'من قائمة لاحقاً',
-};
+
 
 export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
   isOpen,
@@ -26,6 +22,8 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
   animeList,
   onUpdateEpisode,
 }) => {
+  const { t, statusLabel, categoryLabel, fmtNum } = useI18n();
+  const MODE_LABELS: Record<PickerMode, string> = { all: t('quickWatch.filterAll'), watching: t('quickWatch.filterWatching'), short: t('quickWatch.filterShort'), watchlater: t('quickWatch.filterLater') };
   const [mode, setMode] = useState<PickerMode>('all');
   const [pickIndex, setPickIndex] = useState(0);
 
@@ -58,7 +56,7 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="ماذا أشاهد الآن؟"
+      aria-label={t('quickWatch.aria')}
     >
       <div
         className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain space-y-4 rounded-t-2xl sm:rounded-2xl border border-purple-500/30 bg-slate-900 p-5 shadow-2xl safe-pb animate-sheetUp sm:animate-fadeIn"
@@ -67,13 +65,13 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-bold text-purple-300">
             <Sparkles className="h-4 w-4 text-amber-400" />
-            <span>ماذا أشاهد الآن؟</span>
+            <span>{t('quickWatch.aria')}</span>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="touch-btn inline-flex items-center justify-center rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100 cursor-pointer"
-            aria-label="إغلاق"
+            aria-label={t('common.close')}
           >
             <X className="h-5 w-5" />
           </button>
@@ -98,7 +96,7 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
 
         {!picked ? (
           <div className="rounded-xl border border-dashed border-slate-800 p-6 text-center text-xs text-slate-400">
-            لا توجد أعمال مطابقة لهذا الفلتر حالياً.
+            {t('quickWatch.empty')}
           </div>
         ) : (
           <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
@@ -118,7 +116,7 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
                     borderColor: `${statusMeta.color}40`,
                   }}
                 >
-                  {statusMeta.label}
+                  {statusLabel(picked.status)}
                 </span>
               )}
             </div>
@@ -126,11 +124,11 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
             <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
               {catMeta && (
                 <span className="rounded bg-slate-900 px-2 py-0.5 text-slate-200">
-                  {catMeta.icon} {catMeta.label}
+                  {catMeta.icon} {categoryLabel(picked.category)}
                 </span>
               )}
-              <span className="tabular-nums">الحلقات: <b className="text-slate-200">{picked.watchedEps}/{picked.episodes || '؟'}</b></span>
-              <span>~{mins} د/حلقة</span>
+              <span className="tabular-nums">{t('quickWatch.episodes')} <b className="text-[var(--app-text)]" dir="ltr">{fmtNum(picked.watchedEps)}/{picked.episodes > 0 ? fmtNum(picked.episodes) : '?'}</b></span>
+              <span>{t('quickWatch.minsPerEp', { mins: fmtNum(mins) })}</span>
               {picked.globalRating && <span className="tabular-nums">★ {picked.globalRating}</span>}
             </div>
 
@@ -146,7 +144,7 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
                 className="touch-btn inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
               >
                 <Dices className="h-3.5 w-3.5 text-purple-400" />
-                <span>اقتراح آخر ({candidates.length})</span>
+                <span>{t('quickWatch.another', { count: fmtNum(candidates.length) })}</span>
               </button>
               <button
                 type="button"
@@ -155,7 +153,7 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
               >
                 <Play className="h-3.5 w-3.5" />
                 <Plus className="h-3 w-3" />
-                <span>شاهدت حلقة (+1)</span>
+                <span>{t('quickWatch.watchedOne')}</span>
               </button>
             </div>
           </div>

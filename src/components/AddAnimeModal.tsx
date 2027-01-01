@@ -12,6 +12,7 @@ import {
 import { fetchAnimeByUrl, parseAnimeUrl, searchJikanAnimeList } from '../services/jikanApi';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 import { Search, Loader2, Sparkles, Plus, X } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 
 interface AddAnimeModalProps {
   isOpen: boolean;
@@ -26,6 +27,7 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
   onAddAnime,
   categorySystem = 'expanded' as CategorySystem,
 }) => {
+  const { t, fmtNum } = useI18n();
   const [onlineQuery, setOnlineQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<JikanAnimeResult[]>([]);
@@ -98,7 +100,7 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
     setImportedFromOnline(true);
     setInferredGenres(normalizeAnimeGenres(item.genres));
     setSynopsis(item.synopsis || '');
-    // تقييم MAL/AniList هو تقييم عالمي، وليس تقييمك الشخصي
+    // MAL/AniList score is global, not personal rating
     setGlobalRating(item.rating ?? null);
     setMalId(item.malId ?? null);
     setAnilistId(item.anilistId ?? null);
@@ -110,7 +112,7 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
     e.preventDefault();
     if (!name.trim()) return;
     if (!Number.isFinite(episodes) || episodes < 0) {
-      setEpisodeCountError('عدد الحلقات لا يمكن أن يكون سالباً.');
+      setEpisodeCountError(t('addAnime.epsHint'));
       return;
     }
 
@@ -148,7 +150,7 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
       malId,
       anilistId,
       metadataSource,
-      synopsis: synopsis.trim() || 'تمت إضافته يدوياً.',
+      synopsis: synopsis.trim() || t('addAnime.manualSynopsisFallback'),
       episodeStopped: null,
       imageUrl: imageUrl || null,
     });
@@ -184,7 +186,7 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="إضافة أنمي جديد"
+      aria-label={t('addAnime.title')}
     >
       <div
         className="flex max-h-[92dvh] sm:max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-purple-500/30 bg-slate-900 shadow-2xl animate-sheetUp sm:animate-fadeIn"
@@ -193,12 +195,12 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
         <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5 sm:py-4 shrink-0 bg-slate-900">
           <div className="flex items-center gap-2 text-purple-300 text-sm font-semibold min-w-0">
             <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-purple-400 shrink-0" />
-            <span className="truncate">إضافة أنمي جديد (Jikan / AniList / Kitsu)</span>
+            <span className="truncate">{t('addAnime.titleFull')}</span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="إغلاق"
+            aria-label={t('common.close')}
             className="touch-btn inline-flex items-center justify-center text-slate-400 hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-800 transition-all cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
@@ -209,14 +211,14 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
           {/* Section 1: Online Search */}
           <div className="bg-slate-950/60 p-3.5 sm:p-4 rounded-xl border border-slate-800 space-y-3">
             <label className="text-xs text-slate-300 font-medium block">
-              البحث في قاعدة بيانات الأنميات العالمية:
+              {t('addAnime.searchLabel')}
             </label>
             <form onSubmit={handleOnlineSearch} className="flex gap-2">
               <input
                 type="text"
                 value={onlineQuery}
                 onChange={e => setOnlineQuery(e.target.value)}
-                placeholder="اكتب اسم الأنمي أو الصق رابط AniList / MyAnimeList..."
+                placeholder={t('addAnime.searchPlaceholder')}
                 className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500"
               />
               <button
@@ -225,13 +227,13 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
                 className="touch-btn bg-purple-600 hover:bg-purple-500 text-white px-3.5 py-2 rounded-lg text-xs font-medium flex items-center justify-center gap-1 transition-all disabled:opacity-50 cursor-pointer shrink-0"
               >
                 {isSearching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-                <span>بحث</span>
+                <span>{t('addAnime.searchBtn')}</span>
               </button>
             </form>
 
             {searchResults.length > 0 && (
               <div className="space-y-2 mt-3 max-h-48 overflow-y-auto overscroll-contain pe-1">
-                <div className="text-[11px] text-purple-400 font-semibold">اضغط على النتيجة لاستيراد بياناتها تلقائياً:</div>
+                <div className="text-[11px] text-purple-400 font-semibold">{t('addAnime.importHint')}</div>
                 {searchResults.map((res, i) => (
                   <div
                     key={i}
@@ -243,9 +245,9 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
                     )}
                     <div className="flex-1 min-w-0">
                       <div className="text-xs font-bold text-slate-200 truncate">{res.nameEn}</div>
-                      <div className="text-[11px] text-slate-400">{res.episodes > 0 ? `الحلقات: ${res.episodes}` : 'عدد الحلقات غير معروف'} • التقييم: ★{res.rating || 'N/A'} {res.source ? `• المصدر: ${res.source}` : ''}</div>
+                      <div className="text-[11px] text-slate-400">{res.episodes > 0 ? t('online.epsCount', { count: fmtNum(res.episodes) }) : t('addAnime.epsHintUnknown')} • ★{res.rating || 'N/A'} {res.source ? `• ${t('card.source')} ${res.source}` : ''}</div>
                     </div>
-                    <span className="text-xs text-purple-400 font-medium bg-purple-950 px-2 py-1 rounded shrink-0">استيراد</span>
+                    <span className="text-xs text-purple-400 font-medium bg-purple-950 px-2 py-1 rounded shrink-0">{t('addAnime.importBtn')}</span>
                   </div>
                 ))}
               </div>
@@ -256,19 +258,19 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
           <form id="add-anime-form" onSubmit={handleSubmit} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-xs text-slate-300 block mb-1">الاسم بالعربية / الشائع *</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addAnime.nameArLabel')}</label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={e => setName(e.target.value)}
-                  placeholder="اسم الأنمي..."
+                  placeholder={t('addAnime.nameArPlaceholder')}
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-base sm:text-xs text-slate-100 focus:outline-none focus:border-purple-500"
                 />
               </div>
 
               <div>
-                <label className="text-xs text-slate-300 block mb-1">الاسم بالإنجليزية (English Title)</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addAnime.nameEnLabel')} (English Title)</label>
                 <input
                   type="text"
                   value={nameEn}
@@ -281,7 +283,7 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
-                <label className="text-xs text-slate-300 block mb-1">التصنيف</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addAnime.categoryLabel')}</label>
                 <select
                   value={category}
                   onChange={e => {
@@ -299,13 +301,13 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
                 </select>
                 {inferredGenres.length > 0 && !categoryTouched && (
                   <p className="mt-1 text-[9px] leading-tight text-purple-300/90">
-                    تلقائي من: {inferredGenres.slice(0, 3).join('، ')}
+                    {inferredGenres.slice(0, 3).join(', ')}
                   </p>
                 )}
               </div>
 
               <div>
-                <label className="text-xs text-slate-300 block mb-1">الحالة</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addAnime.statusLabel')}</label>
                 <select
                   value={status}
                   onChange={e => setStatus(e.target.value as AnimeStatus)}
@@ -318,7 +320,7 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
               </div>
 
               <div>
-                <label className="text-xs text-slate-300 block mb-1">إجمالي الحلقات</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addAnime.totalEpsLabel')}</label>
                 {episodeCountError && <p role="alert" className="mb-2 text-[10px] leading-relaxed text-amber-300">{episodeCountError}</p>}
                 <input
                   type="number"
@@ -335,7 +337,7 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
               </div>
 
               <div>
-                <label className="text-xs text-slate-300 block mb-1">الحلقات المشاهدة</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addAnime.watchedEpsLabel')}</label>
                 <input
                   type="number"
                   min={0}
@@ -350,7 +352,7 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
               </div>
 
               <div>
-                <label className="text-xs text-slate-300 block mb-1">التقييم (اختياري)</label>
+                <label className="text-xs text-slate-300 block mb-1">{t('addAnime.ratingLabel')}</label>
                 <input
                   type="number"
                   step="0.1"
@@ -365,12 +367,12 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
             </div>
 
             <div>
-              <label className="text-xs text-slate-300 block mb-1">القصة / الوصف</label>
+              <label className="text-xs text-slate-300 block mb-1">{t('addAnime.synopsisLabel')}</label>
               <textarea
                 rows={2}
                 value={synopsis}
                 onChange={e => setSynopsis(e.target.value)}
-                placeholder="وصف مختصر للأنمي..."
+                placeholder={t('addAnime.synopsisPlaceholder')}
                 className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-base sm:text-xs text-slate-100 focus:outline-none focus:border-purple-500"
               />
             </div>
@@ -383,7 +385,7 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
             onClick={onClose}
             className="touch-btn px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-medium transition-all cursor-pointer"
           >
-            إلغاء
+            {t('card.cancel')}
           </button>
           <button
             type="submit"
@@ -391,7 +393,7 @@ export const AddAnimeModal: React.FC<AddAnimeModalProps> = ({
             className="touch-btn px-5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-lg shadow-purple-600/30 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>إضافة للقائمة</span>
+            <span>{t('addAnime.submitBtn')}</span>
           </button>
         </div>
       </div>

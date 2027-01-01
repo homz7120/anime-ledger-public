@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Cloud, Loader2, LogOut, Mail, Lock, X } from 'lucide-react';
 import { useModalBehavior } from '../hooks/useModalBehavior';
 import type { GoogleAuthState } from '../hooks/useGoogleAuth';
+import { useI18n } from '../lib/i18n';
 
 declare global {
   interface Window {
@@ -49,6 +50,7 @@ interface GoogleAccountButtonProps {
 }
 
 export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }) => {
+  const { t, lang } = useI18n();
   const [showModal, setShowModal] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -78,7 +80,7 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
           size: 'large',
           shape: 'pill',
           text: 'signin_with',
-          locale: 'ar',
+          locale: lang === 'en' ? 'en' : 'ar',
           width: 280,
         });
       })
@@ -124,8 +126,8 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
         <button
           type="button"
           onClick={auth.logout}
-          title="تسجيل الخروج من الحفظ السحابي"
-          aria-label="تسجيل الخروج من الحفظ السحابي"
+          title={t('google.signOutTitle')}
+          aria-label={t('google.signOutTitle')}
           className="rounded p-1 text-slate-400 hover:text-rose-300 cursor-pointer shrink-0"
         >
           <LogOut className="h-3.5 w-3.5" />
@@ -139,12 +141,12 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
       <button
         type="button"
         onClick={() => setShowModal(true)}
-        title="الحفظ السحابي بحساب Gmail أو أي بريد إلكتروني"
-        aria-label="الحفظ السحابي"
+        title={t('google.cloudTitle')}
+        aria-label={t('google.cloudLabel')}
         className="touch-btn flex items-center justify-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-950/40 px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium text-sky-200 transition-all hover:bg-sky-900/60 active:scale-95 cursor-pointer shrink-0"
       >
         <Cloud className="h-4 w-4 text-sky-300" />
-        <span className="hidden xl:inline">الحفظ السحابي</span>
+        <span className="hidden xl:inline">{t('google.cloudLabel')}</span>
       </button>
 
       {showModal && (
@@ -155,19 +157,19 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="الحفظ السحابي"
+            aria-label={t('google.cloudLabel')}
             className="w-full max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-2xl border border-sky-500/35 bg-slate-950 p-5 safe-pb shadow-2xl space-y-4 animate-sheetUp sm:animate-fadeIn"
             onClick={e => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div className="flex items-center gap-2 text-sm font-bold text-slate-100">
                 <Cloud className="h-4 w-4 text-sky-400" />
-                <span>الحفظ السحابي (Cloud Save)</span>
+                <span>{t('google.modalTitle')}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                aria-label="إغلاق"
+                aria-label={t('common.close')}
                 className="touch-btn inline-flex items-center justify-center rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="h-4 w-4" />
@@ -177,11 +179,11 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
             <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/20 p-3 text-xs text-emerald-200 leading-relaxed flex items-start gap-2">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400 mt-0.5" />
               <div>
-                <strong>حفظ بسيط بدون تعقيد:</strong> سجّل بحساب <strong>Gmail</strong> (أو أي بريد) وكلمة مرور، وسيُحفظ سجلّك تلقائياً ويُسترجع من أي جهاز.
+                {t('google.intro')}
                 {auth.supabaseEnabled ? (
-                  <span className="block mt-1 text-[10px] text-emerald-300">● سحابة Supabase الدائمة متصلة ونشطة.</span>
+                  <span className="block mt-1 text-[10px] text-emerald-300">{t('google.supabaseActive')}</span>
                 ) : (
-                  <span className="block mt-1 text-[10px] text-slate-400">● محفوظ دائماً على جهازك + خادم الموقع (يدعم سحابة Supabase المجانية عند ربطها).</span>
+                  <span className="block mt-1 text-[10px] text-slate-400">{t('google.localFallback')}</span>
                 )}
               </div>
             </div>
@@ -189,7 +191,7 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
             <form onSubmit={handleEmailSubmit} className="space-y-3">
               <div>
                 <label className="mb-1 flex items-center gap-1 text-[11px] text-slate-400">
-                  <Mail className="h-3.5 w-3.5" /> البريد الإلكتروني (Gmail أو أي بريد)
+                  <Mail className="h-3.5 w-3.5" /> {t('google.emailLabel')}
                 </label>
                 <input
                   type="email"
@@ -203,7 +205,7 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
 
               <div>
                 <label className="mb-1 flex items-center gap-1 text-[11px] text-slate-400">
-                  <Lock className="h-3.5 w-3.5" /> كلمة المرور (6 أحرف على الأقل)
+                  <Lock className="h-3.5 w-3.5" /> {t('google.passwordLabel')}
                 </label>
                 <input
                   type="password"
@@ -227,7 +229,7 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
                 onClick={() => setEmailMode(mode => mode === 'login' ? 'register' : 'login')}
                 className="touch-btn w-full text-xs font-medium text-sky-300 hover:text-sky-200 cursor-pointer"
               >
-                {emailMode === 'login' ? 'إنشاء حساب جديد' : 'تسجيل الدخول'}
+                {emailMode === 'login' ? t('google.tabRegister') : t('google.tabLogin')}
               </button>
 
               <button
@@ -238,19 +240,19 @@ export const GoogleAccountButton: React.FC<GoogleAccountButtonProps> = ({ auth }
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Cloud className="h-4 w-4" />}
                 <span>
                   {submitting
-                    ? 'جارٍ الدخول والمزامنة...'
-                    : emailMode === 'login' ? 'تسجيل الدخول' : 'إنشاء حساب جديد'}
+                    ? t('google.submittingLogin')
+                    : emailMode === 'login' ? t('google.tabLogin') : t('google.tabRegister')}
                 </span>
               </button>
 
               <p className="text-center text-[10px] text-slate-500">
-                تبقى الجلسة مسجلة لمدة سنة كاملة، وبياناتك محفوظة في حسابك.
+                {t('google.hintRegister')}
               </p>
             </form>
 
             {auth.enabled && (
               <div className="border-t border-slate-800 pt-3 space-y-2 text-center">
-                <div className="text-[11px] text-slate-400">أو الدخول السريع عبر Google</div>
+                <div className="text-[11px] text-slate-400">{t('google.orGoogle')}</div>
                 <div className="flex justify-center">
                   <div ref={gsiBtnRef} />
                 </div>

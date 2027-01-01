@@ -38,24 +38,47 @@ export const PeakSection: React.FC<PeakSectionProps> = ({ animeList }) => {
 
   return (
     <section className="app-container pb-8">
-      <div className="bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-purple-950/20 border border-amber-500/30 rounded-2xl p-4 sm:p-5 shadow-lg backdrop-blur-sm">
+      <div
+        className="app-panel border rounded-2xl p-4 sm:p-5 shadow-md backdrop-blur-sm"
+        style={{
+          borderColor: 'var(--app-warning-border)',
+          backgroundImage: 'linear-gradient(120deg, var(--app-warning-soft), transparent 55%)',
+        }}
+      >
         <div className="flex items-center justify-between flex-wrap gap-2 mb-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-amber-500/20 rounded-xl border border-amber-500/30 text-amber-400">
+            <div
+              className="p-2 rounded-xl border"
+              style={{
+                backgroundColor: 'var(--app-warning-soft)',
+                borderColor: 'var(--app-warning-border)',
+                color: 'var(--app-warning-text)',
+              }}
+            >
               <Trophy className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm sm:text-base font-bold text-amber-300 flex items-center gap-2">
+              <h3
+                className="text-sm sm:text-base font-bold flex items-center gap-2"
+                style={{ color: 'var(--app-warning-text)' }}
+              >
                 <span>{t('peak.title')}</span>
-                <Sparkles className="w-4 h-4 text-amber-400 animate-pulse" />
+                <Sparkles className="w-4 h-4 animate-pulse" />
               </h3>
-              <p className="text-[11px] text-amber-400/70 mt-0.5">
+              <p className="text-[11px] text-[var(--app-text-muted)] mt-0.5">
                 {t('peak.subtitle')}
               </p>
             </div>
           </div>
 
-          <span className="text-xs font-mono font-bold text-amber-300 bg-amber-500/20 px-2.5 py-1 rounded-lg border border-amber-500/30 flex items-center gap-1.5 tabular-nums">
+          <span
+            className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg border flex items-center gap-1.5 tabular-nums"
+            style={{
+              backgroundColor: 'var(--app-warning-soft)',
+              borderColor: 'var(--app-warning-border)',
+              color: 'var(--app-warning-text)',
+            }}
+          >
             <span>🏆 {t('peak.count', { count: fmtNum(peakList.length) })}</span>
           </span>
         </div>
@@ -64,7 +87,8 @@ export const PeakSection: React.FC<PeakSectionProps> = ({ animeList }) => {
           {peakList.map((item, idx) => (
             <div
               key={`peak-${item.id || idx}-${item.nameEn || item.name}`}
-              className="bg-slate-950/90 border border-amber-500/25 hover:border-amber-400/60 px-3.5 py-2 rounded-xl text-xs font-medium text-amber-200 shadow-md flex items-center gap-2.5 hover:bg-amber-950/25 transition-all duration-200 group"
+              className="app-inset border px-3.5 py-2 rounded-xl text-xs font-medium shadow-xs flex items-center gap-2.5 transition-all duration-200 group"
+              style={{ borderColor: 'var(--app-warning-border)' }}
             >
               {item.imageUrl && !failedImgs.has(item.imageUrl) ? (
                 <img
@@ -84,26 +108,35 @@ export const PeakSection: React.FC<PeakSectionProps> = ({ animeList }) => {
                       return next;
                     });
                   }}
-                  className="w-6 h-7 object-cover rounded border border-amber-500/30 shrink-0"
+                  className="w-6 h-7 object-cover rounded border shrink-0"
+                  style={{ borderColor: 'var(--app-warning-border)' }}
                 />
               ) : (
-                <span className="text-amber-400 text-sm group-hover:scale-125 transition-transform">
+                <span className="text-sm group-hover:scale-125 transition-transform" style={{ color: 'var(--app-warning-text)' }}>
                   ✦
                 </span>
               )}
 
               <div className="flex items-center gap-1.5">
-                <span dir="auto" className="font-bold text-slate-100">{item.name}</span>
+                <span dir="auto" className="font-bold text-[var(--app-text)]">{item.name}</span>
                 {item.nameEn && item.nameEn !== item.name && (
-                  <span dir="auto" className="text-slate-400 text-[11px] font-mono hidden md:inline">
+                  <span dir="auto" className="text-[var(--app-text-muted)] text-[11px] font-mono hidden md:inline">
                     ({item.nameEn})
                   </span>
                 )}
               </div>
 
               {item.rating !== null && item.rating !== undefined && (
-                <span dir="ltr" className="inline-flex items-center gap-0.5 text-[11px] font-mono font-black text-amber-400 bg-amber-400/15 px-2 py-0.5 rounded-md border border-amber-400/30 tabular-nums">
-                  <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                <span
+                  dir="ltr"
+                  className="inline-flex items-center gap-0.5 text-[11px] font-mono font-black px-2 py-0.5 rounded-md border tabular-nums"
+                  style={{
+                    backgroundColor: 'var(--app-warning-soft)',
+                    borderColor: 'var(--app-warning-border)',
+                    color: 'var(--app-warning-text)',
+                  }}
+                >
+                  <Star className="w-3 h-3 fill-current" />
                   {item.rating}
                 </span>
               )}

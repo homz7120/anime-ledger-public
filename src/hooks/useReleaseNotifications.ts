@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AnimeItem } from '../types';
 import { safeGet, safeSet } from '../lib/storage';
+import { tCurrent } from '../lib/i18n';
 
 const ENABLED_KEY = 'anime_dashboard_release_notifications_v1';
 const NOTIFIED_KEY = 'anime_dashboard_notified_releases_v1';
@@ -24,7 +25,7 @@ export function useReleaseNotifications(animeList: AnimeItem[], notify: (message
 
   const enable = useCallback(async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
-      notify('هذا المتصفح لا يدعم إشعارات النظام. يمكنك متابعة جدول الحلقات داخل التطبيق.');
+      notify(tCurrent('toast.notifUnsupported'));
       return;
     }
     try {
@@ -32,14 +33,14 @@ export function useReleaseNotifications(animeList: AnimeItem[], notify: (message
       if (permission !== 'granted') {
         safeSet(ENABLED_KEY, 'false');
         setEnabled(false);
-        notify('لم تُمنح صلاحية الإشعارات. يمكنك تفعيلها من إعدادات المتصفح.');
+        notify(tCurrent('toast.notifDenied'));
         return;
       }
       safeSet(ENABLED_KEY, 'true');
       setEnabled(true);
-      notify('تم تفعيل تنبيهات الحلقات الجديدة لهذا المتصفح.');
+      notify(tCurrent('toast.notifEnabled'));
     } catch {
-      notify('تعذر تفعيل إشعارات المتصفح حالياً.');
+      notify(tCurrent('toast.notifEnableErr'));
     }
   }, [notify]);
 
@@ -59,15 +60,15 @@ export function useReleaseNotifications(animeList: AnimeItem[], notify: (message
         const key = `${anime.id}:${info.nextEpisode}:${info.nextAiringAt}`;
         if (notified.has(key)) continue;
         try {
-          new Notification(`حلقة جديدة: ${anime.name}`, {
-            body: `الحلقة ${info.nextEpisode} متاحة الآن بحسب جدول الإصدار المسجل.`,
+          new Notification(tCurrent('toast.notifNewEpTitle', { name: anime.name }), {
+            body: tCurrent('toast.notifNewEpBody', { ep: info.nextEpisode }),
             icon: anime.imageUrl || undefined,
             tag: key,
           });
           notified.add(key);
           changed = true;
         } catch {
-          // قد يمنع النظام إشعارات الصفحة رغم منح صلاحية المتصفح.
+          // OS/browser may suppress page notifications even when permission is granted.
         }
       }
       if (changed) safeSet(NOTIFIED_KEY, JSON.stringify([...notified].slice(-200)));

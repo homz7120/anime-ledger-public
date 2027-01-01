@@ -1,14 +1,11 @@
-/**
- * حالة سجل المانجا المعزولة تماماً عن سجل الأنمي.
- * تحفظ محلياً في localStorage وتُزامَن مع /api/manga-ledger (مفتاح Supabase المستقل manga_u_<hash>).
- * تتضمن عزلاً صارماً لكل حساب في النسخة العامة حتى لا تتسرب بيانات مستخدم إلى آخر.
- */
+/** Isolated manga ledger state persisted locally and synced to /api/manga-ledger. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AnimeStatus, MangaItem, NewManga } from '../types';
 import { safeGet, safeRemove, safeSet } from '../lib/storage';
 import { normalizeSearchText } from '../lib/animeList';
 import { decideHydrationAction } from '../lib/syncPolicy';
 import type { SyncStatus } from './useAnimeLedger';
+import { tCurrent } from '../lib/i18n';
 
 export const MANGA_STORAGE_KEY = 'anime_ledger_manga_v1';
 const MANGA_UPDATED_AT_KEY = 'anime_dashboard_manga_updated_at_v1';
@@ -331,7 +328,7 @@ export function useMangaLedger(
         (normTitle && [m.nameEn, m.name].some(n => normalizeSearchText(n) === normTitle))
       );
       if (exists) {
-        showToast?.('هذه المانجا موجودة بالفعل في قائمتك؛ لم تتم إضافة نسخة مكررة.');
+        showToast?.(tCurrent('toast.mangaDuplicate'));
         return null;
       }
       const created: MangaItem = {
@@ -340,7 +337,7 @@ export function useMangaLedger(
         rating: manga.rating ?? null,
       };
       commit(deduplicateManga([created, ...listRef.current]));
-      showToast?.(`📖 تمت إضافة مانجا "${created.name}" بنجاح!`);
+      showToast?.(tCurrent('toast.mangaAdded', { name: created.name }));
       return created;
     },
     [commit, showToast]
@@ -371,7 +368,7 @@ export function useMangaLedger(
             status === 'done' && total > 0 && readChapters >= total
               ? null
               : readChapters > 0
-                ? `متوقف عند الفصل ${readChapters}`
+                ? tCurrent('card.stoppedAtCh', { num: readChapters })
                 : null,
         };
       }),
@@ -391,7 +388,7 @@ export function useMangaLedger(
             status === 'done'
               ? null
               : readChapters > 0
-                ? `متوقف عند الفصل ${readChapters}`
+                ? tCurrent('card.stoppedAtCh', { num: readChapters })
                 : current.chapterStopped,
         };
       }),
@@ -401,7 +398,7 @@ export function useMangaLedger(
   const updateRating = useCallback(
     (id: number, rating: number | null) => {
       updateById(id, m => ({ ...m, rating }));
-      showToast?.(rating == null ? 'تم مسح التقييم الشخصي للمانجا.' : '★ تم حفظ التقييم الشخصي للمانجا!');
+      showToast?.(rating == null ? tCurrent('toast.mangaRatingCleared') : tCurrent('toast.mangaRatingSaved'));
     },
     [updateById, showToast]
   );
@@ -409,7 +406,7 @@ export function useMangaLedger(
   const deleteManga = useCallback(
     (id: number) => {
       commit(listRef.current.filter(m => m.id !== id));
-      showToast?.('🗑 تم حذف المانجا من السجل.');
+      showToast?.(tCurrent('toast.mangaDeleted'));
     },
     [commit, showToast]
   );

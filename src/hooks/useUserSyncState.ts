@@ -1,9 +1,4 @@
-/**
- * هوك مزامنة حالة المستخدم غير السرية عبر جميع الأجهزة (المثبّتات، المحذوفات، تجاهل/ربط Stremio، والتفضيلات).
- * يتزامن بأمان مع /api/user-state (مفتاح Supabase المعزول state_u_<hash>).
- * لا يُخزّن إطلاقاً أي أسرار مثل Stremio authKey أو مفاتيح Gemini API.
- * يتضمن عزلاً صارماً لكل حساب في النسخة العامة لمنع تسرب الحالة بين الحسابات.
- */
+/** Non-secret cross-device user state sync hook (pins, deletions, Stremio ignores/links, prefs). */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   StremioIgnoredStore,
@@ -179,7 +174,7 @@ function loadLegacyInitialState(): UserSyncState {
   return migrated;
 }
 
-/** مزامنة الحالة للخلف مع المفاتيح القديمة في localStorage لضمان عمل كل المساعدات الحالية */
+/** Mirror state back to legacy localStorage keys for helper compatibility */
 function mirrorStateToLegacyKeys(state: UserSyncState): void {
   safeSet(USER_STATE_STORAGE_KEY, JSON.stringify(state));
   safeSet(DELETED_KEY, JSON.stringify(state.deletedTitles));

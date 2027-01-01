@@ -7,6 +7,7 @@ import { createApp } from '../server/app';
 import { sanitizeUserSyncState } from '../server/userStateStore';
 import {
   applyDocumentLanguage,
+  formatDuration,
   formatNumber,
   getDirection,
   getLocale,
@@ -14,6 +15,9 @@ import {
   getLocalizedStatusLabel,
   translate,
 } from '../src/lib/i18n';
+import { describeSeasonInfo, formatSeasonDate, type SeasonInfo } from '../src/lib/seasons';
+import { getAnimeMetadata } from '../src/data/preWatchMetadata';
+import type { AnimeItem } from '../src/types';
 import {
   applyAppSettingsToDom,
   buildCssVariablesForSettings,
@@ -94,6 +98,56 @@ describe('bilingual i18n (AR/EN)', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('formats durations, season descriptions, and pre-watch metadata with zero Arabic leakage in English', () => {
+    const AR_RE = /[\u0600-\u06FF]/;
+    expect(formatDuration(121763, 'en')).toBe('2,029h 23m');
+    expect(AR_RE.test(formatDuration(121763, 'ar'))).toBe(true);
+
+    expect(formatSeasonDate('2026-10-03', 'en')).toBe('3 October 2026');
+    const info: SeasonInfo = {
+      kind: 'upcoming',
+      isSelf: false,
+      title: 'Season 2',
+      format: 'TV',
+      date: '2027-01-05',
+      nextEpisode: null,
+      nextAiringAt: null,
+      sequelCount: 1,
+      latestTitle: null,
+      latestDate: null,
+      anilistId: 123,
+      matchedTitle: 'Test Anime',
+      siteUrl: null,
+      checkedAt: '2027-01-01T00:00:00Z',
+    };
+    const enDesc = describeSeasonInfo(info, new Date('2027-01-01T00:00:00Z'), 'en');
+    expect(enDesc).toContain('5 January 2027');
+    expect(AR_RE.test(enDesc)).toBe(false);
+
+    const sampleAnime: AnimeItem = {
+      id: 1,
+      name: 'Vinland Saga',
+      nameEn: 'Vinland Saga',
+      category: 'heavy',
+      status: 'watchlater',
+      episodes: 24,
+      watchedEps: 0,
+      rating: null,
+      synopsis: '',
+    };
+    const enMeta = getAnimeMetadata(sampleAnime, 'en');
+    expect(AR_RE.test(JSON.stringify(enMeta))).toBe(false);
+    expect(enMeta.demographic).toBe('Seinen');
+  });
+
+  it('emits harmonized default midnight accent, high-contrast muted text, and semantic status vars', () => {
+    const tokens = buildCssVariablesForSettings(createDefaultAppSettings());
+    expect(tokens.vars['--app-accent']).toBe('#6366f1');
+    expect(tokens.vars['--app-text-muted']).toBe('#a5b4c8');
+    expect(tokens.vars['--app-status-done']).toBe('#34b88a');
+    expect(tokens.vars['--app-success']).toBe('#2a9d76');
   });
 });
 

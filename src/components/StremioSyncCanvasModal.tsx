@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { AnimeItem, CategorySystem } from '../types';
 import { STATUSES } from '../data/constants';
-import { getCategoryMeta } from '../lib/categories';
 import {
   buildStremioDiffFingerprint,
   buildStremioSyncDiff,
@@ -29,6 +28,7 @@ import {
   StremioSyncProposal,
 } from '../services/stremioSync';
 import { useModalBehavior } from '../hooks/useModalBehavior';
+import { useI18n } from '../lib/i18n';
 
 export const STREMIO_AUTH_KEY_STORAGE = 'stremio_session_auth_key_v1';
 export const STREMIO_EMAIL_STORAGE = 'stremio_session_email_v1';
@@ -94,6 +94,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [resolvingAnime, setResolvingAnime] = useState(false);
   const [applying, setApplying] = useState(false);
+  const { t, statusLabel, categoryLabel, fmtNum, fmtTime } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [diff, setDiff] = useState<StremioSyncDiff | null>(initialDiff);
@@ -194,14 +195,14 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
       }
     } catch (err: any) {
       const errorMessage = err?.message || '';
-      if (/انتهت جلسة|auth.?key.*invalid|invalid.*auth.?key|unauthori[sz]ed|session.*(?:expired|invalid)/i.test(errorMessage)) {
+      if (/\u0627\u0646\u062a\u0647\u062a \u062c\u0644\u0633\u0629|auth.?key.*invalid|invalid.*auth.?key|unauthori[sz]ed|session.*(?:expired|invalid)/i.test(errorMessage)) {
         persistSession('', '');
         setDiff(null);
         setSelectedUpdateIds(new Set());
         setSelectedNewIds(new Set());
-        setError('انتهت جلسة Stremio. سجّل الدخول مجدداً للمتابعة.');
+        setError(t('stremio.sessionExpiredErr'));
       } else {
-        setError(errorMessage || 'تعذر جلب البيانات من Stremio.');
+        setError(errorMessage || t('stremio.fetchError'));
       }
       setLoading(false);
       setResolvingAnime(false);
@@ -217,17 +218,17 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
     if (loginMode === 'authKey') {
       const cleanKey = keyInput.trim();
       if (cleanKey.length < 10) {
-        setError('يرجى إدخال مفتاح جلسة Stremio (authKey) صالح.');
+        setError(t('stremio.invalidKey'));
         return;
       }
-      persistSession(cleanKey, 'جلسة مفتاح Stremio');
+      persistSession(cleanKey, t('stremio.keySessionName'));
       setKeyInput('');
       await runSync(cleanKey);
       return;
     }
 
     if (!emailInput.trim() || !passwordInput) {
-      setError('يرجى إدخال البريد الإلكتروني وكلمة المرور.');
+      setError(t('stremio.missingCreds'));
       return;
     }
 
@@ -238,7 +239,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
       persistSession(session.authKey, session.email);
       await runSync(session.authKey);
     } catch (err: any) {
-      setError(err?.message || 'فشل تسجيل الدخول إلى Stremio.');
+      setError(err?.message || t('stremio.loginError'));
       setLoading(false);
     }
   };
@@ -355,7 +356,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="مزامنة Stremio"
+        aria-label={t('nav.stremioSync')}
         className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-indigo-500/35 bg-slate-950 shadow-2xl animate-sheetUp sm:animate-fadeIn"
         onClick={e => e.stopPropagation()}
       >
@@ -367,22 +368,22 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold text-slate-100 flex flex-wrap items-center gap-2">
-                <span>لوحة المعاينة والتأكيد — Stremio Canvas</span>
+                <span>{t('stremio.title')}</span>
                 {isConnected && (
                   <span className="rounded-full border border-emerald-500/40 bg-emerald-950/50 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
-                    متصل بالجلسة
+                    {t('stremio.sessionConnected')}
                   </span>
                 )}
               </h2>
               <p className="mt-0.5 text-[11px] text-slate-400">
-                يقرأ الأنميات والحلقات المعلّمة بـ صح ✓ فقط (يستبعد المسلسلات والأفلام غير الأنمي تلقائياً عبر AniList).
+                {t('stremio.subtitlePublic')}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={handleDismiss}
-            aria-label="إغلاق"
+            aria-label={t('common.close')}
             className="touch-btn inline-flex items-center justify-center rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-400 hover:text-white cursor-pointer shrink-0"
           >
             <X className="h-4 w-4" />
@@ -395,7 +396,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
           <div className="flex items-start gap-2.5 rounded-xl border border-indigo-500/25 bg-indigo-950/25 p-3 text-[11px] text-indigo-200 leading-relaxed">
             <ShieldCheck className="h-4 w-4 shrink-0 text-indigo-400 mt-0.5" />
             <div>
-              <strong>قاعدة الأمان:</strong> المزامنة تعتمد حصرياً على علامة <strong>صح ✓</strong> في مكتبة Stremio (حتى بدون تشغيل الفيديو). لا تُضاف إلا <strong>الأنميات المؤكدة عبر AniList</strong>، ولا يُنقص أو يتغيّر أي عمل غير معلّم، وتظهر لك شاشة التأكيد مرة واحدة لكل تحديث جديد.
+              {t('stremio.safetyRulePublic')}
             </div>
           </div>
 
@@ -412,7 +413,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                       : 'bg-slate-950 text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  حساب Stremio (إيميل وكلمة مرور)
+                  {t('stremio.tabAccount')}
                 </button>
                 <button
                   type="button"
@@ -423,14 +424,14 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                       : 'bg-slate-950 text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  <KeyRound className="h-3.5 w-3.5" /> مفتاح الجلسة (authKey)
+                  <KeyRound className="h-3.5 w-3.5" /> {t('stremio.tabKey')}
                 </button>
               </div>
 
               {loginMode === 'credentials' ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-[11px] text-slate-400">البريد الإلكتروني في Stremio</label>
+                    <label className="mb-1 block text-[11px] text-slate-400">{t('stremio.emailLabel')}</label>
                     <input
                       type="email"
                       value={emailInput}
@@ -441,7 +442,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] text-slate-400">كلمة المرور</label>
+                    <label className="mb-1 block text-[11px] text-slate-400">{t('stremio.passwordLabel')}</label>
                     <input
                       type="password"
                       value={passwordInput}
@@ -454,12 +455,12 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                 </div>
               ) : (
                 <div>
-                  <label className="mb-1 block text-[11px] text-slate-400">مفتاح الجلسة (authKey)</label>
+                  <label className="mb-1 block text-[11px] text-slate-400">{t('stremio.tabKey')}</label>
                   <input
                     type="password"
                     value={keyInput}
                     onChange={e => setKeyInput(e.target.value)}
-                    placeholder="ألصق authKey الخاص بحساب Stremio..."
+                    placeholder={t('stremio.keyPlaceholder')}
                     required
                     className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder-slate-600 focus:border-indigo-500 focus:outline-none"
                   />
@@ -468,7 +469,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <span className="text-[10px] text-slate-500">
-                  يُحفظ مفتاح الجلسة في sessionStorage لهذا التبويب فقط ولا يُخزّن على الخادم.
+                  {t('stremio.sessionStorageNote')}
                 </span>
                 <button
                   type="submit"
@@ -476,18 +477,18 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                   className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-500 disabled:opacity-50 cursor-pointer"
                 >
                   {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Tv className="h-3.5 w-3.5" />}
-                  <span>{loading ? 'جارٍ الاتصال والفحص...' : 'تسجيل الدخول وفحص الجديد'}</span>
+                  <span>{loading ? t('stremio.connecting') : t('stremio.loginAndScan')}</span>
                 </button>
               </div>
             </form>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-3">
               <div className="text-xs text-slate-300">
-                <span className="text-slate-500">الحساب المرتبط: </span>
-                <strong className="text-slate-100">{accountEmail || 'حساب Stremio'}</strong>
+                <span className="text-[var(--app-text-muted)]">{t('stremio.linkedAccount')} </span>
+                <strong className="text-slate-100">{accountEmail || t('stremio.defaultAccount')}</strong>
                 {lastSyncedAt && (
                   <span className="ms-2 text-[10px] text-slate-500">
-                    · آخر فحص: {new Date(lastSyncedAt).toLocaleTimeString('ar')}
+                    {t('stremio.lastScan', { time: fmtTime(lastSyncedAt) })}
                   </span>
                 )}
               </div>
@@ -503,7 +504,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                   ) : (
                     <RefreshCw className="h-3.5 w-3.5" />
                   )}
-                  <span>{resolvingAnime ? 'جارٍ فلترة الأنميات...' : 'فحص الجديد الآن'}</span>
+                  <span>{resolvingAnime ? t('stremio.filtering') : t('stremio.scanNow')}</span>
                 </button>
                 <button
                   type="button"
@@ -511,7 +512,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                   className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-950/40 px-2.5 py-1.5 text-xs text-rose-300 hover:bg-rose-900/50 cursor-pointer"
                 >
                   <LogOut className="h-3.5 w-3.5" />
-                  <span>فصل</span>
+                  <span>{t('stremio.disconnect')}</span>
                 </button>
               </div>
             </div>
@@ -526,7 +527,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
           {resolvingAnime && (
             <div className="flex items-center gap-2 rounded-xl border border-cyan-500/30 bg-cyan-950/20 px-3.5 py-2.5 text-xs text-cyan-200">
               <Loader2 className="h-4 w-4 animate-spin text-cyan-400 shrink-0" />
-              <span>جارٍ التحقق عبر AniList لفرز الأنميات الجديدة فقط واستبعاد الأعمال غير الأنمي...</span>
+              <span>{t('stremio.resolvingHintPublic')}</span>
             </div>
           )}
 
@@ -540,12 +541,12 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                     <div>
                       <h3 className="text-sm font-bold text-amber-300 flex items-center gap-1.5">
                         <Sparkles className="h-4 w-4" />
-                        هل تريد تطبيق هذه التعديلات الجديدة من Stremio على سجلك؟
+                        {t('stremio.confirmApplyTitle')}
                       </h3>
                       <p className="mt-0.5 text-[11px] text-slate-400">
-                        {proposals.length > 0 ? `${proposals.length} تحديث حلقات لأعمال موجودة` : ''}
+                        {proposals.length > 0 ? t('stremio.updatesCount', { count: fmtNum(proposals.length) }) : ''}
                         {proposals.length > 0 && newAnimeProposals.length > 0 ? ' · ' : ''}
-                        {newAnimeProposals.length > 0 ? `${newAnimeProposals.length} أنمي جديد معلّم بصح ✓` : ''}
+                        {newAnimeProposals.length > 0 ? t('stremio.newCountPublic', { count: fmtNum(newAnimeProposals.length) }) : ''}
                       </p>
                     </div>
                     <button
@@ -553,7 +554,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                       onClick={toggleAll}
                       className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] text-slate-300 hover:text-white cursor-pointer"
                     >
-                      {totalSelectedCount === totalProposalsCount ? 'إلغاء تحديد الكل' : 'تحديد الكل'}
+                      {totalSelectedCount === totalProposalsCount ? t('stremio.deselectAll') : t('stremio.selectAll')}
                     </button>
                   </div>
 
@@ -562,7 +563,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                     <div className="space-y-2">
                       <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-300">
                         <Layers className="h-3.5 w-3.5" />
-                        <span>تحديث حلقات أنميات موجودة في سجلك ({proposals.length})</span>
+                        <span>{t('stremio.updatesSectionTitle', { count: fmtNum(proposals.length) })}</span>
                       </div>
                       <div className="space-y-2 max-h-56 overflow-y-auto pe-1">
                         {proposals.map(p => {
@@ -599,11 +600,11 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                                 </div>
                                 <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
                                   <span className="rounded bg-slate-900 px-2 py-0.5 font-mono text-slate-400">
-                                    الحالي: {p.currentWatched}/{p.totalEpisodes || '؟'}
+                                    {t('stremio.currentLabel', { current: fmtNum(p.currentWatched), total: p.totalEpisodes > 0 ? fmtNum(p.totalEpisodes) : '?' })}
                                   </span>
                                   <span className="text-slate-500">←</span>
                                   <span className="rounded bg-emerald-950/60 border border-emerald-500/30 px-2 py-0.5 font-mono font-bold text-emerald-300">
-                                    الجديد: {p.proposedWatched}/{p.totalEpisodes || '؟'} (+{p.deltaEpisodes})
+                                    {t('stremio.proposedLabel', { proposed: fmtNum(p.proposedWatched), total: p.totalEpisodes > 0 ? fmtNum(p.totalEpisodes) : '?', delta: fmtNum(p.deltaEpisodes) })}
                                   </span>
                                   {p.currentStatus !== p.proposedStatus && (
                                     <span className="rounded bg-purple-950/60 border border-purple-500/30 px-2 py-0.5 text-[10px] text-purple-200">
@@ -624,13 +625,13 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                     <div className="space-y-2">
                       <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-300">
                         <PlusCircle className="h-3.5 w-3.5" />
-                        <span>أنميات جديدة معلّمة بصح ✓ في Stremio — مُتحقق منها عبر AniList ({newAnimeProposals.length})</span>
+                        <span>{t('stremio.newSectionTitlePublic', { count: fmtNum(newAnimeProposals.length) })}</span>
                       </div>
                       <div className="space-y-2 max-h-60 overflow-y-auto pe-1">
                         {newAnimeProposals.map(item => {
                           const checked = selectedNewIds.has(item.anilistId);
-                          const statusLabel = STATUSES[item.proposedStatus]?.label || item.proposedStatus;
-                          const catLabel = getCategoryMeta(item.proposedCategory).label;
+                          const proposedStatusLabel = statusLabel(item.proposedStatus);
+                          const catLabel = categoryLabel(item.proposedCategory);
                           return (
                             <label
                               key={item.anilistId}
@@ -658,7 +659,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="truncate text-xs font-bold text-slate-100">{item.nameEn}</span>
                                   <span className="rounded bg-cyan-950/70 border border-cyan-500/30 px-1.5 py-0.5 text-[9px] text-cyan-300">
-                                    أنمي مؤكد · AniList
+                                    {t('stremio.verifiedBadge')}
                                   </span>
                                   {item.format && (
                                     <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-300">
@@ -671,13 +672,13 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                                 )}
                                 <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
                                   <span className="rounded bg-emerald-950/60 border border-emerald-500/30 px-2 py-0.5 font-mono font-bold text-emerald-300">
-                                    ✓ {item.watchedEpisodes}/{item.totalEpisodes || '؟'} حلقة
+                                    {t('stremio.epSummary', { watched: fmtNum(item.watchedEpisodes), total: item.totalEpisodes > 0 ? fmtNum(item.totalEpisodes) : '?' })}
                                   </span>
                                   <span className="rounded bg-purple-950/60 border border-purple-500/30 px-2 py-0.5 text-[10px] text-purple-200">
-                                    {statusLabel}
+                                    {proposedStatusLabel}
                                   </span>
                                   <span className="rounded bg-slate-800/80 px-2 py-0.5 text-[10px] text-slate-300">
-                                    التصنيف: {catLabel}
+                                    {t('stremio.categoryLabel', { cat: catLabel })}
                                   </span>
                                   {item.rating !== null && (
                                     <span className="text-[10px] font-semibold text-amber-300">
@@ -697,9 +698,9 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                 <div className="flex items-center gap-2.5 py-4 text-xs text-emerald-300">
                   <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
                   <div>
-                    <div className="font-bold">سجلك محدّث بالكامل!</div>
+                    <div className="font-bold">{t('stremio.upToDateTitle')}</div>
                     <div className="text-[11px] text-slate-400 mt-0.5">
-                      تمت مطابقة {diff.unchangedMatchedCount} أنمي في Stremio ولا توجد حلقات أو أنميات جديدة معلّمة بصح ✓.
+                      {t('stremio.upToDateDesc', { count: fmtNum(diff.unchangedMatchedCount) })}
                     </div>
                   </div>
                 </div>
@@ -712,7 +713,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                     onClick={() => setShowIgnoredNonAnime(v => !v)}
                     className="text-[11px] text-slate-500 hover:text-slate-300 cursor-pointer"
                   >
-                    {showIgnoredNonAnime ? '▾ إخفاء' : '▸ عرض'} الأعمال المستبعدة (غير أنمي أو غير مطابقة في AniList: {diff.unmatchedWatched.length})
+                    {t('stremio.unmatchedTogglePublic', { toggle: showIgnoredNonAnime ? t('stremio.hideWord') : t('stremio.showWord'), count: fmtNum(diff.unmatchedWatched.length) })}
                   </button>
                   {showIgnoredNonAnime && (
                     <ul className="mt-2 max-h-32 overflow-y-auto space-y-1 text-[11px] text-slate-500">
@@ -738,7 +739,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
               onClick={handleDismiss}
               className="touch-btn rounded-xl border border-slate-700 bg-slate-950 px-3.5 sm:px-4 py-2 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
             >
-              {totalProposalsCount > 0 ? 'إغلاق وتأجيل' : 'إغلاق'}
+              {totalProposalsCount > 0 ? t('stremio.closeDefer') : t('common.close')}
             </button>
             {onIgnoreProposals && totalSelectedCount > 0 && (
               <button
@@ -746,7 +747,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                 onClick={handleIgnoreSelected}
                 className="touch-btn rounded-xl border border-amber-500/35 bg-amber-950/30 px-3 py-2 text-xs font-medium text-amber-200 hover:bg-amber-900/40 cursor-pointer"
               >
-                تجاهل المحدد ({totalSelectedCount})
+                {t('stremio.ignoreSelected', { count: fmtNum(totalSelectedCount) })}
               </button>
             )}
             {onClearIgnored && ignoredCount > 0 && (
@@ -755,7 +756,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                 onClick={onClearIgnored}
                 className="touch-btn rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer"
               >
-                إلغاء تجاهل الكل ({ignoredCount})
+                {t('stremio.unignoreAll', { count: fmtNum(ignoredCount) })}
               </button>
             )}
           </div>
@@ -767,7 +768,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
               className="touch-btn inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-40 cursor-pointer shadow-lg shadow-emerald-900/30"
             >
               {applying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-              <span>تطبيق التعديلات المحددة ({totalSelectedCount})</span>
+              <span>{t('stremio.applySelected', { count: fmtNum(totalSelectedCount) })}</span>
             </button>
           )}
         </div>

@@ -3,7 +3,8 @@ import { AnimeItem, AnimeSeasonProgress, AnimeStatus } from '../types';
 import { STATUSES } from '../data/constants';
 import { getCategoryMeta, normalizeAnimeGenres } from '../lib/categories';
 import { getAnimeMetadata } from '../data/preWatchMetadata';
-import { describeSeasonInfo, isNewsworthy, KIND_LABELS } from '../lib/seasons';
+import { describeSeasonInfo, getSeasonKindLabel, isNewsworthy } from '../lib/seasons';
+import { getStatusCssVar } from '../lib/appSettings';
 import { useI18n } from '../lib/i18n';
 import {
   Check,
@@ -71,7 +72,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
   blurSecretTitles = true,
   confirmBeforeDelete = true,
 }) => {
-  const { t, statusLabel, categoryLabel, fmtNum } = useI18n();
+  const { t, lang, statusLabel, categoryLabel, fmtNum } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const [showSeasons, setShowSeasons] = useState(false);
   const [editingRating, setEditingRating] = useState(false);
@@ -82,6 +83,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
   const [imgFailed, setImgFailed] = useState(false);
 
   const statusMeta = STATUSES[anime.status] || STATUSES.watchlater;
+  const statusColor = getStatusCssVar(anime.status);
   const isSecret = anime.category === 'secret';
   const isUnwatched = anime.status === 'watchlater' || anime.status === 'upcoming';
   const shouldHideSynopsis = hideSpoilers && isUnwatched && !spoilerRevealed;
@@ -122,7 +124,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
   };
 
   // Compute strictly separate Global & Personal ratings
-  const meta = useMemo(() => getAnimeMetadata(anime), [anime]);
+  const meta = useMemo(() => getAnimeMetadata(anime, lang), [anime, lang]);
   const globalScore = anime.globalRating ?? meta.globalRating;
   const personalScore = (anime.rating !== null && anime.rating !== undefined) ? `${anime.rating}/10` : null;
   const watchQuery = encodeURIComponent(anime.nameEn || anime.name);
@@ -154,7 +156,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
   return (
     <div
       onClick={() => setExpanded(!expanded)}
-      className="app-card card-cv flex flex-col justify-between bg-purple-900/5 hover:bg-purple-900/15 border border-purple-900/20 hover:border-purple-500/40 rounded-xl p-3.5 sm:p-4 transition-colors duration-200 cursor-pointer shadow-sm group relative"
+      className="app-card card-cv flex flex-col justify-between border rounded-xl p-3.5 sm:p-4 transition-colors duration-200 cursor-pointer shadow-sm group relative"
     >
       <div className="flex items-start gap-3">
         {/* Thumbnail Image */}
@@ -168,12 +170,12 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
             decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className="w-14 h-20 object-cover rounded-lg border border-slate-700/70 shadow-sm shrink-0 bg-slate-900"
+            className="w-14 h-20 object-cover rounded-lg border border-[var(--app-border)] shadow-sm shrink-0 bg-[var(--app-bg)]"
           />
         ) : (
           <div
             className="flex w-14 h-20 items-center justify-center rounded-lg border border-slate-800 bg-slate-900/80 shrink-0 text-lg select-none"
-            style={{ color: statusMeta.color }}
+            style={{ color: statusColor }}
             title={statusLabel(anime.status)}
           >
             {statusMeta.dot}
@@ -287,7 +289,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                 }}
               >
                 <Radio className="w-2.5 h-2.5" />
-                <span>{KIND_LABELS[anime.seasonInfo.kind] || anime.seasonInfo.kind}</span>
+                <span>{getSeasonKindLabel(anime.seasonInfo.kind, lang)}</span>
               </span>
             </div>
           )}
@@ -298,7 +300,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
               className="h-full rounded-full transition-all duration-300"
               style={{
                 width: `${progressPercent}%`,
-                backgroundColor: statusMeta.color,
+                backgroundColor: statusColor,
               }}
             />
           </div>
@@ -398,9 +400,9 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
           <span
             className="text-[10px] sm:text-xs rounded-md px-2 py-1 font-mono whitespace-nowrap"
             style={{
-              backgroundColor: `${statusMeta.color}20`,
-              color: statusMeta.color,
-              border: `1px solid ${statusMeta.color}40`,
+              backgroundColor: `color-mix(in srgb, ${statusColor} 16%, transparent)`,
+              color: statusColor,
+              border: `1px solid color-mix(in srgb, ${statusColor} 38%, transparent)`,
             }}
           >
             {statusLabel(anime.status)}
@@ -457,7 +459,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
               onClick={handleIncrementEpisode}
               title={t('card.incEp')}
               aria-label={t('card.incEp')}
-              className="touch-btn inline-flex items-center justify-center gap-1 bg-purple-950/70 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all active:scale-95 cursor-pointer"
+              className="touch-btn inline-flex items-center justify-center gap-1 app-accent-soft-btn border px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all active:scale-95 cursor-pointer"
             >
               <PlusCircle className="w-3.5 h-3.5" />
               <span>+1</span>
@@ -478,7 +480,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
               className="text-[11px] text-purple-300 hover:text-purple-200 flex items-center gap-1.5 font-medium transition-colors cursor-pointer bg-purple-950/40 hover:bg-purple-900/40 px-2.5 py-1 rounded-md border border-purple-800/30"
             >
               <Compass className="w-3.5 h-3.5 text-purple-400" />
-              <span>{showPreWatchDetails ? 'إخفاء بطاقة التشريح قبل المشاهدة' : '🔍 فحص وتشريح العمل قبل البدء (Pre-Watch Metadata)'}</span>
+              <span>{showPreWatchDetails ? t('card.preWatchHide') : t('card.preWatchShow')}</span>
             </button>
           </div>
 
@@ -488,7 +490,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                 <div className="flex items-start gap-2 bg-slate-900/50 p-2 rounded border border-slate-800/80">
                   <Compass className="w-3.5 h-3.5 text-sky-400 shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-[10px] text-slate-400 font-semibold">الديموغرافيا والتصنيف الأساسي:</div>
+                    <div className="text-[10px] text-slate-400 font-semibold">{t('card.preWatchDemographic')}</div>
                     <div className="text-slate-200 font-medium">{meta.demographic}</div>
                   </div>
                 </div>
@@ -496,7 +498,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                 <div className="flex items-start gap-2 bg-slate-900/50 p-2 rounded border border-slate-800/80">
                   <Flame className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-[10px] text-slate-400 font-semibold">طابع وأجواء العمل (Tone & Vibe):</div>
+                    <div className="text-[10px] text-slate-400 font-semibold">{t('card.preWatchTone')}</div>
                     <div className="text-slate-200 font-medium">{meta.toneAndVibe}</div>
                   </div>
                 </div>
@@ -504,7 +506,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                 <div className="flex items-start gap-2 bg-slate-900/50 p-2 rounded border border-slate-800/80">
                   <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-[10px] text-slate-400 font-semibold">التصنيف الفرعي والمواضيع:</div>
+                    <div className="text-[10px] text-slate-400 font-semibold">{t('card.preWatchSubGenres')}</div>
                     <div className="text-slate-200 flex flex-wrap gap-1 mt-0.5">
                       {meta.subGenres.map((sg, idx) => (
                         <span key={idx} className="bg-slate-800 text-[10px] text-emerald-300 px-1.5 py-0.5 rounded border border-slate-700">
@@ -518,7 +520,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                 <div className="flex items-start gap-2 bg-slate-900/50 p-2 rounded border border-slate-800/80">
                   <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-[10px] text-slate-400 font-semibold">طبيعة الرتم ونوع المحتوى:</div>
+                    <div className="text-[10px] text-slate-400 font-semibold">{t('card.preWatchPacing')}</div>
                     <div className="text-slate-200 font-medium">{meta.pacingAdvisory}</div>
                   </div>
                 </div>
@@ -598,7 +600,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
               </div>
               {anime.seasonInfo ? (
                 <>
-                  <div className="text-xs text-slate-200" dir="auto">{describeSeasonInfo(anime.seasonInfo)}</div>
+                  <div className="text-xs text-slate-200" dir="auto">{describeSeasonInfo(anime.seasonInfo, undefined, lang)}</div>
                   {anime.seasonInfo.matchedTitle && (
                     <div className="text-[10px] text-slate-500" dir="auto">
                       {anime.seasonInfo.siteUrl ? (

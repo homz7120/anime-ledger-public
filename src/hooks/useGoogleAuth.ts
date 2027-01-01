@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { tCurrent } from '../lib/i18n';
 
 export interface GoogleAuthUser {
   sub: string;
@@ -74,19 +75,19 @@ export function useGoogleAuth(onToast?: (msg: string) => void): GoogleAuthState 
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.user) {
-          const msg = data?.error || 'تعذر تسجيل الدخول إلى الحفظ السحابي.';
+          const msg = data?.error || tCurrent('toast.googleLoginErr');
           setError(msg);
           return null;
         }
         setUser(data.user);
         onToast?.(
           data.created
-            ? `✅ تم إنشاء حسابك السحابي (${data.user.email}) وحفظ سجلك!`
-            : `✅ مرحباً ${data.user.name} — تمت مزامنة سجلك السحابي!`
+            ? tCurrent('toast.googleAccountCreated', { email: data.user.email })
+            : tCurrent('toast.googleSignedIn', { name: data.user.name })
         );
         return data.user;
       } catch {
-        const msg = 'تعذر الاتصال بالخادم لتسجيل الدخول.';
+        const msg = tCurrent('toast.googleNetworkErr');
         setError(msg);
         return null;
       }
@@ -105,16 +106,16 @@ export function useGoogleAuth(onToast?: (msg: string) => void): GoogleAuthState 
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.user) {
-          const msg = data?.error || 'تعذر تسجيل الدخول بحساب Google.';
+          const msg = data?.error || tCurrent('toast.googleOAuthErr');
           setError(msg);
           onToast?.(msg);
           return null;
         }
         setUser(data.user);
-        onToast?.(`✅ مرحباً ${data.user.name} — تم ربط حساب Google ومزامنة سجلك!`);
+        onToast?.(tCurrent('toast.googleOAuthOk', { name: data.user.name }));
         return data.user;
       } catch {
-        const msg = 'تعذر الاتصال بالخادم لتسجيل الدخول بحساب Google.';
+        const msg = tCurrent('toast.googleOAuthNetworkErr');
         setError(msg);
         onToast?.(msg);
         return null;
@@ -130,7 +131,7 @@ export function useGoogleAuth(onToast?: (msg: string) => void): GoogleAuthState 
       // ignore
     }
     setUser(null);
-    onToast?.('تم تسجيل الخروج. بياناتك ما زالت محفوظة محلياً على جهازك.');
+    onToast?.(tCurrent('toast.googleSignedOut'));
   }, [onToast]);
 
   return {

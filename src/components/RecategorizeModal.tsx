@@ -12,6 +12,7 @@ import {
 } from '../lib/categories';
 import { fetchAniListGenresForItems } from '../services/anilist';
 import { useModalBehavior } from '../hooks/useModalBehavior';
+import { useI18n } from '../lib/i18n';
 
 function resolveAnimeAnilistId(anime: AnimeItem): number | null {
   if (anime.anilistId != null && Number.isFinite(Number(anime.anilistId)) && Number(anime.anilistId) > 0) {
@@ -54,6 +55,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
   const [preserveCuratedBuckets, setPreserveCuratedBuckets] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [applying, setApplying] = useState(false);
+  const { t, categoryLabel, fmtNum } = useI18n();
   const [hasScanned, setHasScanned] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
@@ -232,7 +234,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
       setSelectedIds(new Set(initialProposals.map(p => p.animeId)));
     } catch {
       if (!controller.signal.aborted) {
-        setScanError('تعذر إكمال الفحص عبر AniList. بقيت جميع بياناتك كما هي دون أي تغيير.');
+        setScanError(t('recat.error'));
       }
     } finally {
       if (abortRef.current === controller) {
@@ -290,7 +292,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="إعادة التصنيف الآمن"
+      aria-label={t('recat.aria')}
     >
       <div
         className="flex max-h-[92dvh] sm:max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-purple-500/35 bg-slate-900 shadow-2xl animate-sheetUp sm:animate-fadeIn"
@@ -299,12 +301,12 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
         <div className="flex items-center justify-between gap-2 border-b border-slate-800 px-4 py-3 sm:px-5 sm:py-4 shrink-0 bg-slate-900">
           <div className="flex items-center gap-2 text-purple-200 text-sm sm:text-base font-bold min-w-0">
             <Tags className="w-5 h-5 text-purple-400 shrink-0" />
-            <span className="truncate">إعادة التصنيف الآمن (معاينة قبل التطبيق)</span>
+            <span className="truncate">{t('recat.title')}</span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="إغلاق"
+            aria-label={t('common.close')}
             className="touch-btn inline-flex items-center justify-center text-slate-400 hover:text-slate-100 p-1.5 rounded-lg hover:bg-slate-800 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
@@ -315,13 +317,13 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
           <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/25 p-3 text-xs text-emerald-200 flex items-start gap-2.5 leading-relaxed">
             <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
             <div>
-              <strong>حماية كاملة للبيانات:</strong>{' '}
+              
               {categorySystem === 'legacy'
-                ? 'في الوضع الكلاسيكي المحدود يُحفظ التصنيف الكلاسيكي في حقل منفصل دون تغيير التصنيف الموسّع الأصلي.'
-                : 'يعدّل هذا الإجراء حقلي «التصنيف» و«وسوم التصنيفات (genres)» فقط دون المساس بالحلقات أو التقييمات أو الحالات أو المواسم.'}{' '}
-              {secretCount > 0 && `كما يتجاهل أعمال «طي الكتمان» بالكامل (${secretCount} عمل محمي).`}
+                ? t('recat.safetyNoteLegacy')
+                : t('recat.safetyNote', { count: fmtNum(secretCount) })}{' '}
+              {secretCount > 0 && ''}
               <span className="inline-flex items-center ms-2 rounded-md border border-purple-500/40 bg-purple-950/60 px-2 py-0.5 text-[10px] font-semibold text-purple-200 align-middle">
-                {categorySystem === 'legacy' ? 'النظام الكلاسيكي المحدود' : 'النظام الموسّع'}
+                {categorySystem === 'legacy' ? t('recat.systemLegacy') : t('recat.systemExpanded')}
               </span>
             </div>
           </div>
@@ -334,7 +336,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
                 onChange={e => setPreserveCuratedBuckets(e.target.checked)}
                 className="h-4 w-4 rounded border-slate-700 bg-slate-900 accent-purple-600 cursor-pointer"
               />
-              <span>الاحتفاظ بالتصنيفات اليدوية المخصصة (كلاسيكيات / عمالقة)</span>
+              <span>{t('recat.keepCustom')}</span>
             </label>
 
             {scanning ? (
@@ -344,7 +346,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
                 className="touch-btn inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3.5 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-900/50 cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
-                <span>إيقاف الفحص</span>
+                <span>{t('recat.stopScan')}</span>
               </button>
             ) : (
               <button
@@ -353,7 +355,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
                 className="touch-btn inline-flex items-center justify-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 px-4 py-2 text-xs font-bold text-white shadow-lg shadow-purple-900/30 cursor-pointer shrink-0"
               >
                 <Tags className="w-3.5 h-3.5" />
-                <span>{hasScanned ? 'إعادة فحص التصنيفات' : 'فحص التصنيفات عبر AniList'}</span>
+                <span>{hasScanned ? t('recat.rescan') : t('recat.startScan')}</span>
               </button>
             )}
           </div>
@@ -363,7 +365,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
               <div className="flex items-center justify-between text-[11px] text-slate-300 tabular-nums">
                 <span className="inline-flex items-center gap-1.5">
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-400" />
-                  <span>جاري الفحص بالدفعات:</span>
+                  <span>{t('recat.scanningBatch')}</span>
                   <span dir="ltr" className="font-mono font-bold text-purple-200">
                     {progress.done} / {progress.total}
                   </span>
@@ -389,27 +391,27 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
                 <span className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-slate-300">
-                  المفحوصة: <strong>{metadataById.size}</strong>
+                  {t('recat.statScanned')} <strong>{fmtNum(metadataById.size)}</strong>
                 </span>
                 <span className="rounded-lg border border-cyan-500/30 bg-cyan-950/35 px-2.5 py-1 text-cyan-200">
-                  اقتراحات التغيير: <strong>{proposals.length}</strong>
+                  {t('recat.statProposals')} <strong>{fmtNum(proposals.length)}</strong>
                 </span>
                 <span className="rounded-lg border border-purple-500/30 bg-purple-950/35 px-2.5 py-1 text-purple-200">
-                  المحددة: <strong>{selectedIds.size}</strong>
+                  {t('recat.statSelected')} <strong>{fmtNum(selectedIds.size)}</strong>
                 </span>
                 {missingGenresCount > 0 && (
                   <span className="rounded-lg border border-emerald-500/30 bg-emerald-950/35 px-2.5 py-1 text-emerald-200">
-                    وسوم جديدة: <strong>{missingGenresCount}</strong>
+                    {t('recat.statNewGenres')} <strong>{fmtNum(missingGenresCount)}</strong>
                   </span>
                 )}
                 {blockedItems.length > 0 && (
                   <span className="rounded-lg border border-rose-500/40 bg-rose-950/40 px-2.5 py-1 text-rose-200">
-                    محظور (تُخطي): <strong>{blockedItems.length}</strong>
+                    {t('recat.statBlocked')} <strong>{fmtNum(blockedItems.length)}</strong>
                   </span>
                 )}
                 {secretCount > 0 && (
                   <span className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-slate-400">
-                    طي الكتمان محمية: <strong>{secretCount}</strong>
+                    {t('recat.statProtected')} <strong>{fmtNum(secretCount)}</strong>
                   </span>
                 )}
               </div>
@@ -421,14 +423,14 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
                     onClick={handleSelectAll}
                     className="touch-chip inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] text-slate-300 hover:text-white cursor-pointer"
                   >
-                    <CheckSquare className="w-3.5 h-3.5" /> تحديد الكل
+                    <CheckSquare className="w-3.5 h-3.5" /> {t('recat.selectAll')}
                   </button>
                   <button
                     type="button"
                     onClick={handleClearAll}
                     className="touch-chip inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] text-slate-400 hover:text-white cursor-pointer"
                   >
-                    <Square className="w-3.5 h-3.5" /> إلغاء الكل
+                    <Square className="w-3.5 h-3.5" /> {t('recat.deselectAll')}
                   </button>
                 </div>
               )}
@@ -438,7 +440,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
           {hasScanned && blockedItems.length > 0 && (
             <div className="rounded-xl border border-rose-500/35 bg-rose-950/25 p-3 space-y-2.5 text-xs text-rose-200">
               <div className="font-bold">
-                تم تخطي {blockedItems.length} عمل لاحتوائه على محتوى محظور أو حظر يدوي دون تعديل السجل تلقائياً:
+                {t('recat.blockedWarning', { count: fmtNum(blockedItems.length) })}
               </div>
               <div className="space-y-1.5">
                 {blockedItems.map(item => (
@@ -460,14 +462,14 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
                       {item.severity === 'hard' ? (
                         <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-950 px-2 py-1 text-[10px] font-semibold text-rose-300">
                           <Lock className="w-3 h-3" />
-                          <span>حظر دائم (غير قابل للاستثناء)</span>
+                          <span>{t('recat.permanentBlockLabel')}</span>
                         </span>
                       ) : item.overridable && item.anilistId != null ? (
                         <>
                           {item.severity === 'user-blocklist' && (
                             <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-900/50 px-2 py-1 text-[10px] font-semibold text-rose-200">
                               <ShieldBan className="w-3 h-3" />
-                              <span>محظور نهائياً</span>
+                              <span>{t('recat.permanentlyBlocked')}</span>
                             </span>
                           )}
                           {onAllowAnilistId && (
@@ -477,7 +479,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
                               className="touch-chip inline-flex items-center gap-1 rounded-md border border-emerald-500/45 bg-emerald-950/60 hover:bg-emerald-900/70 px-2 py-1 text-[10px] font-semibold text-emerald-200 cursor-pointer"
                             >
                               <CheckCircle2 className="w-3 h-3" />
-                              <span>استثناء وإدراج</span>
+                              <span>{t('recat.allowAndInclude')}</span>
                             </button>
                           )}
                           {item.severity === 'soft' && onBlockAnilistId && (
@@ -487,12 +489,12 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
                               className="touch-chip inline-flex items-center gap-1 rounded-md border border-rose-500/45 bg-rose-950 hover:bg-rose-900/80 px-2 py-1 text-[10px] font-semibold text-rose-200 cursor-pointer"
                             >
                               <ShieldBan className="w-3 h-3" />
-                              <span>حظر نهائي</span>
+                              <span>{t('recat.blockPermanently')}</span>
                             </button>
                           )}
                         </>
                       ) : (
-                        <span className="text-[10px] text-rose-300/80">لا يتوفر معرّف AniList للاستثناء</span>
+                        <span className="text-[10px] text-rose-300/80">{t('recat.noAnilistId')}</span>
                       )}
                     </div>
                   </div>
@@ -503,14 +505,14 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
 
           {!hasScanned && !scanning ? (
             <div className="rounded-xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-400 space-y-1.5">
-              <p>اضغط على <strong>«فحص التصنيفات عبر AniList»</strong> لمعاينة التصنيفات المقترحة دون تعديل أي سجل.</p>
-              <p className="text-[11px] text-slate-500">يمكنك مراجعة وتعديل أي تصنيف مقترح قبل الضغط على تطبيق.</p>
+              <p>{t('recat.emptyPrompt')}</p>
+              <p className="text-[11px] text-slate-500">{t('recat.emptyHint')}</p>
             </div>
           ) : hasScanned && proposals.length === 0 ? (
             <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/15 p-8 text-center text-xs text-emerald-200">
               {missingGenresCount > 0
-                ? `جميع التصنيفات الرئيسية متوافقة، لكن توجد وسوم تصنيفات فرعية (genres) جديدة جاهزة للحفظ على ${missingGenresCount} عمل.`
-                : 'جميع الأعمال المفحوصة مصنّفة بشكل متوافق حالياً — لا توجد تغييرات مقترحة.'}
+                ? t('recat.allAlignedWithGenres', { count: fmtNum(missingGenresCount) })
+                : t('recat.allAligned')}
             </div>
           ) : (
             <div className="space-y-2">
@@ -533,7 +535,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleItem(p.animeId)}
-                        aria-label={`تحديد ${p.name}`}
+                        aria-label={t('recat.selectItemAria', { name: p.name })}
                         className="mt-1 sm:mt-0 h-4 w-4 shrink-0 rounded border-slate-700 bg-slate-900 accent-purple-600 cursor-pointer"
                       />
                       {p.imageUrl ? (
@@ -564,7 +566,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
                                 key={g}
                                 className="rounded-full border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[9px] text-slate-300"
                               >
-                                {getCategoryMeta(g).label}
+                                {categoryLabel(g)}
                               </span>
                             ))}
                           </div>
@@ -595,7 +597,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
                             return next;
                           });
                         }}
-                        aria-label={`التصنيف المقترح لـ ${p.name}`}
+                        aria-label={t('recat.proposedCatAria', { name: p.name })}
                         className="rounded-lg border px-2 py-1.5 text-base sm:text-xs font-semibold bg-slate-950 focus:outline-none cursor-pointer"
                         style={{
                           color: proposedMeta.hex,
@@ -625,7 +627,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
             onClick={onClose}
             className="touch-btn rounded-xl bg-slate-800 hover:bg-slate-700 px-4 py-2 text-xs font-medium text-slate-200 cursor-pointer"
           >
-            إلغاء
+            {t('card.cancel')}
           </button>
           <button
             type="button"
@@ -636,10 +638,10 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
             {applying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
             <span>
               {selectedIds.size > 0 && missingGenresCount > 0
-                ? `تطبيق التصنيفات (${selectedIds.size}) وحفظ الوسوم (${missingGenresCount})`
+                ? t('recat.applyBoth', { cats: fmtNum(selectedIds.size), genres: fmtNum(missingGenresCount) })
                 : selectedIds.size > 0
-                  ? `تطبيق التصنيفات المحددة (${selectedIds.size})`
-                  : `حفظ وسوم التصنيفات (${missingGenresCount})`}
+                  ? t('recat.applyCats', { cats: fmtNum(selectedIds.size) })
+                  : t('recat.applyGenres', { genres: fmtNum(missingGenresCount) })}
             </span>
           </button>
         </div>
