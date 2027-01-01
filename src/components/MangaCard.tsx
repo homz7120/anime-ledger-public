@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { AnimeStatus, MangaAuthorInfo, MangaItem } from '../types';
 import { STATUSES } from '../data/constants';
+import { useI18n } from '../lib/i18n';
 
 interface MangaCardProps {
   manga: MangaItem;
@@ -27,6 +28,10 @@ interface MangaCardProps {
   isAuthorFollowed?: (author: MangaAuthorInfo) => boolean;
   isPinned?: boolean;
   onTogglePin?: (id: number) => void;
+  showGlobalRatings?: boolean;
+  showPersonalRatings?: boolean;
+  hideSpoilers?: boolean;
+  confirmBeforeDelete?: boolean;
 }
 
 const MangaCardComponent: React.FC<MangaCardProps> = ({
@@ -39,14 +44,22 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
   isAuthorFollowed,
   isPinned = false,
   onTogglePin,
+  showGlobalRatings = true,
+  showPersonalRatings = true,
+  hideSpoilers = false,
+  confirmBeforeDelete = true,
 }) => {
+  const { t, statusLabel, fmtNum } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const [editingRating, setEditingRating] = useState(false);
   const [ratingDraft, setRatingDraft] = useState('');
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [spoilerRevealed, setSpoilerRevealed] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
 
   const statusMeta = STATUSES[manga.status] || STATUSES.watchlater;
+  const isUnread = manga.status === 'watchlater' || manga.status === 'upcoming';
+  const shouldHideSynopsis = hideSpoilers && isUnread && !spoilerRevealed;
   const read = Math.max(0, manga.readChapters || 0);
   const total = Math.max(0, Number(manga.chapters) || 0);
   const progressPercent = total > 0 ? Math.min(100, Math.round((read / total) * 100)) : 0;
@@ -99,7 +112,7 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
   return (
     <div
       onClick={() => setExpanded(prev => !prev)}
-      className="card-cv flex flex-col justify-between bg-purple-900/5 hover:bg-purple-900/15 border border-purple-900/20 hover:border-purple-500/40 rounded-xl p-3.5 sm:p-4 transition-colors duration-200 cursor-pointer shadow-sm group relative"
+      className="app-card card-cv flex flex-col justify-between bg-purple-900/5 hover:bg-purple-900/15 border border-purple-900/20 hover:border-purple-500/40 rounded-xl p-3.5 sm:p-4 transition-colors duration-200 cursor-pointer shadow-sm group relative"
     >
       <div className="flex items-start gap-3">
         {manga.imageUrl && !imgFailed ? (
@@ -122,7 +135,7 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
 
         <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between gap-2">
-            <h3 className="text-xs sm:text-sm font-semibold text-slate-100 leading-snug line-clamp-2 min-w-0">
+            <h3 dir="auto" className="text-xs sm:text-sm font-semibold text-slate-100 leading-snug line-clamp-2 min-w-0">
               {manga.name}
             </h3>
             <button
@@ -131,7 +144,7 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
                 e.stopPropagation();
                 setExpanded(prev => !prev);
               }}
-              aria-label={expanded ? 'طي التفاصيل' : 'عرض التفاصيل'}
+              aria-label={expanded ? t('card.collapse') : t('card.expand')}
               aria-expanded={expanded}
               className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-slate-800/70 hover:text-slate-200 cursor-pointer"
             >
@@ -140,38 +153,40 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap mt-1">
-            {globalScore != null && (
+            {showGlobalRatings && globalScore != null && (
               <span
                 className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-mono font-semibold text-amber-300 bg-amber-950/40 border border-amber-500/30 px-1.5 py-0.5 rounded shadow-xs tabular-nums"
-                title="التقييم العالمي الموثّق"
+                title={t('card.global')}
+                dir="ltr"
               >
                 <Globe className="w-2.5 h-2.5 text-amber-400" />
                 <span>★ {globalScore.toFixed(1)}/10</span>
-                <span className="text-[9px] text-amber-400/70 font-sans hidden sm:inline">(عالمي)</span>
+                <span className="text-[9px] text-amber-400/70 font-sans hidden sm:inline">({t('card.global')})</span>
               </span>
             )}
 
             {manga.metadataSource && (
               <span className="inline-flex items-center gap-1 text-[9px] font-medium text-cyan-200 bg-cyan-950/40 border border-cyan-700/30 px-1.5 py-0.5 rounded">
-                بيانات: {manga.metadataSource}
+                {t('card.source')} {manga.metadataSource}
               </span>
             )}
 
-            {personalScore && (
+            {showPersonalRatings && personalScore && (
               <span
                 className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-mono font-semibold text-emerald-300 bg-emerald-950/40 border border-emerald-500/30 px-1.5 py-0.5 rounded shadow-xs tabular-nums"
-                title="تقييمك الشخصي المسجل"
+                title={t('card.personal')}
+                dir="ltr"
               >
                 <Star className="w-2.5 h-2.5 fill-emerald-400 text-emerald-400" />
                 <span>{personalScore}</span>
-                <span className="text-[9px] text-emerald-400/70 font-sans hidden sm:inline">(شخصي)</span>
+                <span className="text-[9px] text-emerald-400/70 font-sans hidden sm:inline">({t('card.personal')})</span>
               </span>
             )}
           </div>
 
-          <div className="text-[11px] text-slate-400 font-mono truncate mt-1 tabular-nums">
-            {manga.nameEn} • ({read.toLocaleString('ar-EG')} / {total > 0 ? total.toLocaleString('ar-EG') : 'مستمرة'} فصل)
-            {manga.volumes ? ` • ${manga.volumes} مجلد` : ''}
+          <div className="text-[11px] text-slate-400 font-mono truncate mt-1 tabular-nums" dir="auto">
+            {manga.nameEn} • <span dir="ltr">({fmtNum(read)} / {total > 0 ? fmtNum(total) : t('card.unknown')} {t('card.chapter')})</span>
+            {manga.volumes ? ` • ${fmtNum(manga.volumes)} vol` : ''}
           </div>
 
           {manga.authors && manga.authors.length > 0 && (
@@ -233,7 +248,7 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
               border: `1px solid ${statusMeta.color}40`,
             }}
           >
-            {statusMeta.label}
+            {statusLabel(manga.status)}
           </span>
         </div>
 
@@ -245,8 +260,8 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
                 e.stopPropagation();
                 onTogglePin(manga.id);
               }}
-              title={isPinned ? 'إلغاء التثبيت' : 'تثبيت في الأعلى (متزامن عبر الأجهزة)'}
-              aria-label={isPinned ? 'إلغاء التثبيت' : 'تثبيت'}
+              title={isPinned ? t('card.unpin') : t('card.pinTop')}
+              aria-label={isPinned ? t('card.unpin') : t('card.pin')}
               className={`touch-btn inline-flex items-center justify-center rounded-lg border px-2 py-1.5 transition cursor-pointer ${
                 isPinned
                   ? 'border-amber-500/50 bg-amber-950/50 text-amber-300'
@@ -263,8 +278,8 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
                 e.stopPropagation();
                 onUpdateChapter(manga.id, Math.max(0, read - 1));
               }}
-              title="إنقاص فصل (-1)"
-              aria-label="إنقاص فصل"
+              title={t('card.decCh')}
+              aria-label={t('card.decCh')}
               className="touch-btn inline-flex items-center justify-center gap-0.5 rounded-lg border border-slate-700 bg-slate-950/70 px-2.5 py-1.5 text-xs font-mono text-slate-300 hover:bg-slate-800 cursor-pointer"
             >
               <Minus className="w-3.5 h-3.5" />
@@ -277,8 +292,8 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
                 e.stopPropagation();
                 onUpdateChapter(manga.id, read + 1);
               }}
-              title="إضافة فصل مقروء (+1)"
-              aria-label="إضافة فصل"
+              title={t('card.incCh')}
+              aria-label={t('card.incCh')}
               className="touch-btn inline-flex items-center justify-center gap-1 bg-purple-950/70 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all active:scale-95 cursor-pointer"
             >
               <PlusCircle className="w-3.5 h-3.5" />
@@ -295,22 +310,22 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
         >
           <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 p-2.5 rounded-lg border border-slate-800">
             <div className="flex items-center gap-2">
-              <span className="text-[11px] text-slate-400">تغيير الحالة:</span>
+              <span className="text-[11px] text-slate-400">{t('card.statusChange')}:</span>
               <select
                 value={manga.status}
                 onChange={e => onUpdateStatus(manga.id, e.target.value as AnimeStatus)}
-                className="bg-slate-900 border border-slate-800 text-slate-200 text-xs rounded-md px-2 py-1 focus:outline-none focus:border-purple-500 cursor-pointer"
+                className="bg-slate-900 border border-slate-800 text-slate-200 text-base sm:text-xs rounded-md px-2 py-1 focus:outline-none focus:border-purple-500 cursor-pointer"
               >
-                {Object.entries(STATUSES).map(([stKey, stMeta]) => (
+                {Object.keys(STATUSES).map(stKey => (
                   <option key={stKey} value={stKey} className="bg-slate-900">
-                    {stMeta.label}
+                    {statusLabel(stKey as AnimeStatus)}
                   </option>
                 ))}
               </select>
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="text-[11px] text-slate-400">الفصول المقروءة:</span>
+              <span className="text-[11px] text-slate-400">{t('card.chapter')}:</span>
               <input
                 type="number"
                 min={0}
@@ -331,26 +346,47 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
                 }}
                 className="w-16 bg-slate-900 border border-slate-800 text-slate-100 text-base sm:text-xs font-mono rounded-md px-2 py-1 text-center focus:outline-none focus:border-purple-500"
               />
-              <span className="text-xs text-slate-500 font-mono">
-                / {total > 0 ? total.toLocaleString('ar-EG') : 'مستمرة'}
+              <span className="text-xs text-slate-500 font-mono" dir="ltr">
+                / {total > 0 ? fmtNum(total) : t('card.unknown')}
               </span>
             </div>
           </div>
 
           {manga.chapterStopped && (
-            <div className="text-xs text-rose-300/90 italic bg-rose-950/20 border border-rose-900/30 p-2 rounded-lg">
+            <div dir="auto" className="text-xs text-rose-300/90 italic bg-rose-950/20 border border-rose-900/30 p-2 rounded-lg">
               📌 {manga.chapterStopped}
             </div>
           )}
 
           {manga.synopsis && (
-            <div className="text-xs text-slate-300 leading-relaxed bg-slate-900/30 p-2.5 rounded-lg italic">
-              &quot;{manga.synopsis}&quot;
-            </div>
+            shouldHideSynopsis ? (
+              <button
+                type="button"
+                onClick={() => setSpoilerRevealed(true)}
+                className="w-full text-start text-xs text-amber-200/90 bg-amber-950/25 border border-amber-500/30 p-2.5 rounded-lg hover:bg-amber-950/40 cursor-pointer"
+              >
+                👁 {t('card.spoilerHidden')}
+              </button>
+            ) : (
+              <div className="space-y-1">
+                <div dir="auto" className="text-xs text-slate-300 leading-relaxed bg-slate-900/30 p-2.5 rounded-lg italic">
+                  &quot;{manga.synopsis}&quot;
+                </div>
+                {hideSpoilers && isUnread && spoilerRevealed && (
+                  <button
+                    type="button"
+                    onClick={() => setSpoilerRevealed(false)}
+                    className="text-[10px] text-amber-300/80 hover:underline cursor-pointer"
+                  >
+                    {t('card.spoilerHideAgain')}
+                  </button>
+                )}
+              </div>
+            )
           )}
 
           <div className="rounded-lg border border-slate-800 bg-slate-950/55 p-2.5 space-y-2">
-            <div className="text-[11px] font-semibold text-slate-300">مصادر المانجا والقراءة</div>
+            <div className="text-[11px] font-semibold text-slate-300">{t('card.read')}</div>
             <div className="flex flex-wrap gap-1.5">
               {manga.anilistId && (
                 <a
@@ -386,7 +422,7 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
               <Star className="w-3.5 h-3.5 text-amber-400" />
-              <span>التقييم الشخصي:</span>
+              <span>{t('card.personal')}:</span>
               {editingRating ? (
                 <div className="flex items-center gap-1">
                   <input
@@ -415,7 +451,7 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
                     className="inline-flex items-center gap-0.5 rounded bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 min-h-[34px] sm:min-h-0 text-[10px] font-bold text-white cursor-pointer"
                   >
                     <Check className="w-3 h-3" />
-                    <span>حفظ</span>
+                    <span>{t('card.save')}</span>
                   </button>
                   <button
                     type="button"
@@ -433,7 +469,7 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
                       }}
                       className="rounded border border-rose-500/30 bg-rose-950/40 px-2.5 py-1.5 min-h-[34px] sm:min-h-0 text-[10px] text-rose-300 hover:bg-rose-900/50 cursor-pointer"
                     >
-                      مسح
+                      {t('card.delete')}
                     </button>
                   )}
                 </div>
@@ -445,27 +481,19 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
                       setRatingDraft(manga.rating != null ? String(manga.rating) : '');
                       setEditingRating(true);
                     }}
+                    dir="ltr"
                     className="text-amber-400 font-mono font-bold hover:underline cursor-pointer flex items-center gap-1 min-h-[34px] sm:min-h-0"
                   >
-                    {manga.rating != null ? `★ ${manga.rating}/10` : 'إضافة تقييم شخصي'}
+                    {manga.rating != null ? `★ ${manga.rating}/10` : t('card.rate')}
                     <Edit3 className="w-3 h-3 text-slate-500" />
                   </button>
-                  {manga.rating != null && (
-                    <button
-                      type="button"
-                      onClick={() => onUpdateRating(manga.id, null)}
-                      className="text-[10px] text-slate-500 hover:text-rose-400 cursor-pointer px-1 py-1"
-                    >
-                      (مسح)
-                    </button>
-                  )}
                 </div>
               )}
             </div>
 
-            {isConfirmingDelete ? (
+            {confirmBeforeDelete && isConfirmingDelete ? (
               <div className="flex items-center gap-1.5 bg-rose-950/60 border border-rose-800/60 px-2 py-1 rounded text-xs">
-                <span className="text-rose-200 text-[11px]">تأكيد الحذف؟</span>
+                <span className="text-rose-200 text-[11px]">{t('card.confirmDelete')}?</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -474,24 +502,30 @@ const MangaCardComponent: React.FC<MangaCardProps> = ({
                   }}
                   className="bg-rose-600 hover:bg-rose-500 text-white px-2.5 py-1.5 min-h-[34px] sm:min-h-0 rounded text-[10px] font-bold cursor-pointer"
                 >
-                  نعم، احذف
+                  {t('card.delete')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsConfirmingDelete(false)}
                   className="bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1.5 min-h-[34px] sm:min-h-0 rounded text-[10px] cursor-pointer"
                 >
-                  إلغاء
+                  {t('card.cancel')}
                 </button>
               </div>
             ) : (
               <button
                 type="button"
-                onClick={() => setIsConfirmingDelete(true)}
+                onClick={() => {
+                  if (confirmBeforeDelete) {
+                    setIsConfirmingDelete(true);
+                  } else {
+                    onDeleteManga(manga.id);
+                  }
+                }}
                 className="text-slate-500 hover:text-rose-400 text-xs flex items-center gap-1 cursor-pointer px-2 py-1.5 min-h-[34px] sm:min-h-0 rounded hover:bg-rose-950/30"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>حذف</span>
+                <span>{t('card.delete')}</span>
               </button>
             )}
           </div>

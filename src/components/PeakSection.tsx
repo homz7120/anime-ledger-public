@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AnimeItem } from '../types';
 import { Trophy, Star, Sparkles } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 
 interface PeakSectionProps {
   animeList: AnimeItem[];
@@ -27,6 +28,7 @@ export function selectPeakAnime(animeList: AnimeItem[]): AnimeItem[] {
 }
 
 export const PeakSection: React.FC<PeakSectionProps> = ({ animeList }) => {
+  const { t, fmtNum } = useI18n();
   const [failedImgs, setFailedImgs] = useState<Set<string>>(() => new Set());
   const peakList = selectPeakAnime(animeList);
 
@@ -44,17 +46,17 @@ export const PeakSection: React.FC<PeakSectionProps> = ({ animeList }) => {
             </div>
             <div>
               <h3 className="text-sm sm:text-base font-bold text-amber-300 flex items-center gap-2">
-                <span>قائمة الذروة (Peak List - تحف أسطورية)</span>
+                <span>{t('peak.title')}</span>
                 <Sparkles className="w-4 h-4 text-amber-400 animate-pulse" />
               </h3>
               <p className="text-[11px] text-amber-400/70 mt-0.5">
-                تُضاف تلقائياً جميع الأعمال المشاهَدة التي يتجاوز تقييمها الشخصي 9.0 نجوم (★ &gt; 9.0)
+                {t('peak.subtitle')}
               </p>
             </div>
           </div>
 
           <span className="text-xs font-mono font-bold text-amber-300 bg-amber-500/20 px-2.5 py-1 rounded-lg border border-amber-500/30 flex items-center gap-1.5 tabular-nums">
-            <span>🏆 {peakList.length} تحفة أسطورية</span>
+            <span>🏆 {t('peak.count', { count: fmtNum(peakList.length) })}</span>
           </span>
         </div>
 
@@ -91,16 +93,16 @@ export const PeakSection: React.FC<PeakSectionProps> = ({ animeList }) => {
               )}
 
               <div className="flex items-center gap-1.5">
-                <span className="font-bold text-slate-100">{item.name}</span>
+                <span dir="auto" className="font-bold text-slate-100">{item.name}</span>
                 {item.nameEn && item.nameEn !== item.name && (
-                  <span className="text-slate-400 text-[11px] font-mono hidden md:inline">
+                  <span dir="auto" className="text-slate-400 text-[11px] font-mono hidden md:inline">
                     ({item.nameEn})
                   </span>
                 )}
               </div>
 
               {item.rating !== null && item.rating !== undefined && (
-                <span className="inline-flex items-center gap-0.5 text-[11px] font-mono font-black text-amber-400 bg-amber-400/15 px-2 py-0.5 rounded-md border border-amber-400/30 tabular-nums">
+                <span dir="ltr" className="inline-flex items-center gap-0.5 text-[11px] font-mono font-black text-amber-400 bg-amber-400/15 px-2 py-0.5 rounded-md border border-amber-400/30 tabular-nums">
                   <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
                   {item.rating}
                 </span>

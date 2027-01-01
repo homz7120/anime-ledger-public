@@ -349,7 +349,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-sm dir-rtl"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 backdrop-blur-sm"
       onClick={handleDismiss}
     >
       <div
@@ -486,7 +486,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                 <span className="text-slate-500">الحساب المرتبط: </span>
                 <strong className="text-slate-100">{accountEmail || 'حساب Stremio'}</strong>
                 {lastSyncedAt && (
-                  <span className="mr-2 text-[10px] text-slate-500">
+                  <span className="ms-2 text-[10px] text-slate-500">
                     · آخر فحص: {new Date(lastSyncedAt).toLocaleTimeString('ar')}
                   </span>
                 )}
@@ -564,7 +564,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                         <Layers className="h-3.5 w-3.5" />
                         <span>تحديث حلقات أنميات موجودة في سجلك ({proposals.length})</span>
                       </div>
-                      <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                      <div className="space-y-2 max-h-56 overflow-y-auto pe-1">
                         {proposals.map(p => {
                           const checked = selectedUpdateIds.has(p.animeId);
                           const prevStatus = STATUSES[p.currentStatus]?.label || p.currentStatus;
@@ -626,7 +626,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                         <PlusCircle className="h-3.5 w-3.5" />
                         <span>أنميات جديدة معلّمة بصح ✓ في Stremio — مُتحقق منها عبر AniList ({newAnimeProposals.length})</span>
                       </div>
-                      <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                      <div className="space-y-2 max-h-60 overflow-y-auto pe-1">
                         {newAnimeProposals.map(item => {
                           const checked = selectedNewIds.has(item.anilistId);
                           const statusLabel = STATUSES[item.proposedStatus]?.label || item.proposedStatus;
@@ -719,7 +719,7 @@ export const StremioSyncCanvasModal: React.FC<StremioSyncCanvasModalProps> = ({
                       {diff.unmatchedWatched.slice(0, 40).map(u => (
                         <li key={u.id} className="flex items-center justify-between rounded bg-slate-950/60 px-2.5 py-1">
                           <span className="truncate">{u.name}</span>
-                          <span className="font-mono text-[10px] shrink-0 mr-2">✓ {u.watchedCount}</span>
+                          <span className="font-mono text-[10px] shrink-0 ms-2">✓ {u.watchedCount}</span>
                         </li>
                       ))}
                     </ul>

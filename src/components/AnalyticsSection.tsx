@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { AnimeItem } from '../types';
 import { BarChart3, Clock, Copy, Check, Film, Tv } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 
 interface AnalyticsSectionProps {
   animeList: AnimeItem[];
 }
 
 export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList }) => {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
   let doneEps = 0;
@@ -199,7 +201,7 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList })
           <div className="flex items-center gap-2.5">
             <BarChart3 className="w-5 h-5 text-purple-400" />
             <h2 className="text-base sm:text-lg font-semibold text-purple-300">
-              إحصاءات المشاهدة والوقت التقديري
+              {t('analytics.title')}
             </h2>
           </div>
           <button
@@ -207,7 +209,7 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({ animeList })
             className="touch-btn flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-900/30 hover:bg-purple-800/40 border border-purple-500/30 text-purple-300 rounded-lg text-xs font-medium transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-purple-300" />}
-            <span>{copied ? 'تم نسخ البيانات لـ Gemini!' : 'نسخ البيانات لـ Gemini'}</span>
+            <span>{copied ? t('analytics.copied') : t('analytics.copy')}</span>
           </button>
         </div>
 

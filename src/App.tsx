@@ -54,6 +54,17 @@ import { OnlineSearchResults } from './components/OnlineSearchResults';
 import { BackupSyncSection } from './components/BackupSyncSection';
 import { RecategorizeModal } from './components/RecategorizeModal';
 import { PublicAuthGate } from './components/PublicAuthGate';
+import { SettingsModal, type SettingsTabId } from './components/SettingsModal';
+import { useAppSettings } from './hooks/useAppSettings';
+import { getGridColumnsClass } from './lib/appSettings';
+import {
+  formatNumber,
+  getLocalizedCategoryLabel,
+  getLocalizedStatusLabel,
+  I18nProvider,
+  translate,
+  type TranslationKey,
+} from './lib/i18n';
 import { ArrowUp, BookOpen, Film, Loader2, Newspaper, Pin, Plus, RotateCcw, Sparkles, Tv } from 'lucide-react';
 
 export default function App() {
@@ -63,6 +74,29 @@ export default function App() {
   const authUserId = googleAuth.user?.sub ?? null;
   const authReady = !googleAuth.loading && Boolean(authUserId);
   const userSyncState = useUserSyncState(authUserId, authReady);
+  const syncBridge = useMemo(
+    () => ({
+      hydrated: userSyncState.hydrated,
+      preferences: userSyncState.state.preferences,
+      updatePreferences: userSyncState.updatePreferences,
+    }),
+    [userSyncState.hydrated, userSyncState.state.preferences, userSyncState.updatePreferences]
+  );
+  const appSettings = useAppSettings(authUserId, syncBridge);
+  const lang = appSettings.settings.language;
+  const t = useCallback(
+    (key: TranslationKey, vars?: Record<string, string | number>) => translate(lang, key, vars),
+    [lang]
+  );
+  const statusLabel = useCallback((status: AnimeStatus) => getLocalizedStatusLabel(status, lang), [lang]);
+  const categoryLabel = useCallback((slug: string) => getLocalizedCategoryLabel(slug, lang), [lang]);
+  const fmtNum = useCallback((val: number) => formatNumber(val, lang), [lang]);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTabId>('general');
+  const openSettings = useCallback((tab: SettingsTabId = 'general') => {
+    setSettingsInitialTab(tab);
+    setIsSettingsOpen(true);
+  }, []);
   const ledger = useAnimeLedger(authUserId, {
     onDeletedAdded: userSyncState.addDeletedTitles,
     onDeletedRemoved: userSyncState.removeDeletedTitles,
@@ -185,7 +219,7 @@ export default function App() {
 
   useEffect(() => {
     const isAnyModalOpen =
-      isQuickWatchOpen || isStremioModalOpen || isAddModalOpen || isAddMangaModalOpen || isRecategorizeOpen;
+      isQuickWatchOpen || isStremioModalOpen || isAddModalOpen || isAddMangaModalOpen || isRecategorizeOpen || isSettingsOpen;
     const onKeyDown = (e: KeyboardEvent) => {
       if (!authReady) return;
       const target = e.target as HTMLElement | null;
@@ -248,6 +282,7 @@ export default function App() {
     isAddModalOpen,
     isAddMangaModalOpen,
     isRecategorizeOpen,
+    isSettingsOpen,
     setActiveSection,
   ]);
 
@@ -607,14 +642,14 @@ export default function App() {
       } else if (sortBy === 'episodes') {
         list.sort((a, b) => b.episodes - a.episodes);
       } else if (sortBy === 'name') {
-        list.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+        list.sort((a, b) => a.name.localeCompare(b.name, lang));
       }
       if (pinnedAnimeSet.size > 0) {
         list.sort((a, b) => Number(pinnedAnimeSet.has(b.id)) - Number(pinnedAnimeSet.has(a.id)));
       }
     }
     return groups;
-  }, [filteredAnime, selectedCategory, sortBy, pinnedAnimeSet, categorySystem]);
+  }, [filteredAnime, selectedCategory, sortBy, pinnedAnimeSet, categorySystem, lang]);
 
   const { activeDoneCount, activeTotalCount, globalPercent } = useMemo(() => {
     const done = animeList.filter(a => a.status === 'done').length;
@@ -637,19 +672,26 @@ export default function App() {
 
   if (googleAuth.loading) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center gap-2 text-sm dir-rtl">
-        <Loader2 className="h-5 w-5 animate-spin text-purple-400" />
-        <span>جارٍ التحقق من الجلسة...</span>
-      </div>
+      <I18nProvider language={lang} onLanguageChange={appSettings.setLanguage}>
+        <div className="app-shell min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center gap-2 text-sm">
+          <Loader2 className="h-5 w-5 animate-spin text-purple-400" />
+          <span>{t('app.loadingSession')}</span>
+        </div>
+      </I18nProvider>
     );
   }
 
   if (!googleAuth.user) {
-    return <PublicAuthGate auth={googleAuth} />;
+    return (
+      <I18nProvider language={lang} onLanguageChange={appSettings.setLanguage}>
+        <PublicAuthGate auth={googleAuth} />
+      </I18nProvider>
+    );
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-20 dir-rtl selection:bg-purple-600 selection:text-white">
+    <I18nProvider language={lang} onLanguageChange={appSettings.setLanguage}>
+    <div className="app-shell min-h-screen bg-slate-950 text-slate-100 font-sans pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-20 selection:bg-purple-600 selection:text-white">
       {/* Toast Banner */}
       {toastMessage && (
         <div
@@ -658,7 +700,7 @@ export default function App() {
           className="fixed top-16 sm:top-[72px] left-1/2 -translate-x-1/2 z-50 max-w-[92vw] bg-purple-950/95 border border-purple-500/50 text-slate-100 text-xs sm:text-sm px-4 py-2.5 rounded-full shadow-2xl backdrop-blur-md flex items-center gap-2 animate-fadeIn"
         >
           <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span className="truncate">{toastMessage}</span>
+          <span className="truncate" dir="auto">{toastMessage}</span>
         </div>
       )}
 
@@ -673,6 +715,7 @@ export default function App() {
         onOpenStremioSync={() => setIsStremioModalOpen(true)}
         onOpenAddModal={() => setIsAddModalOpen(true)}
         onOpenAddMangaModal={() => setIsAddMangaModalOpen(true)}
+        onOpenSettings={openSettings}
         onResetData={ledger.resetData}
         googleAuth={googleAuth}
       />
@@ -723,12 +766,19 @@ export default function App() {
             onTogglePinManga={userSyncState.togglePinManga}
             searchInputRef={mangaSearchRef}
             categorySystem={categorySystem}
+            gridColumns={appSettings.settings.appearance.gridColumns}
+            showGlobalRatings={appSettings.settings.experience.showGlobalRatings}
+            showPersonalRatings={appSettings.settings.experience.showPersonalRatings}
+            hideSpoilers={appSettings.settings.experience.hideSpoilers}
+            confirmBeforeDelete={appSettings.settings.experience.confirmBeforeDelete}
           />
         </div>
       ) : (
         <>
           {/* Analytics Breakdown */}
-          <AnalyticsSection animeList={animeList} />
+          {appSettings.settings.experience.showAnalyticsSection && (
+            <AnalyticsSection animeList={animeList} />
+          )}
 
           <BackupSyncSection
             animeList={animeList}
@@ -808,37 +858,37 @@ export default function App() {
               <div className="mx-auto max-w-2xl rounded-2xl border border-purple-500/25 bg-gradient-to-b from-slate-900/80 to-slate-950/90 p-6 sm:p-8 text-center shadow-2xl space-y-4">
                 <div className="text-4xl">✨</div>
                 <h2 className="text-lg sm:text-xl font-bold text-slate-100">
-                  مرحباً بك في السجل الشخصي للأنمي!
+                  {t('empty.welcomeTitle')}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-                  سجلّك فارغ حالياً وجاهز للتجربة. كل أنمي تضيفه يُحفظ <strong>بشكل دائم على جهازك (localStorage)</strong> وليس للجلسة فقط، ويمكنك أيضاً تسجيل الدخول بحساب <strong>Google</strong> لحفظ بياناتك باسم حسابك.
+                  {t('empty.welcomeDesc')}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
                   <button
                     type="button"
                     onClick={() => setIsAddModalOpen(true)}
-                    className="touch-btn rounded-xl bg-purple-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-purple-500 cursor-pointer shadow-lg shadow-purple-900/30"
+                    className="app-accent-btn touch-btn rounded-xl bg-purple-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-purple-500 cursor-pointer shadow-lg shadow-purple-900/30"
                   >
-                    + إضافة أول أنمي
+                    {t('empty.addFirstAnime')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsStremioModalOpen(true)}
                     className="touch-btn rounded-xl border border-indigo-500/40 bg-indigo-950/50 px-4 py-2.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-900/60 cursor-pointer"
                   >
-                    📺 استيراد من Stremio
+                    {t('empty.importStremio')}
                   </button>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  أو اكتب اسم أي أنمي في خانة البحث بالأعلى واضغط <strong>Enter</strong> للبحث المباشر عبر AniList API.
+                  {t('empty.searchTip')}
                 </p>
               </div>
             ) : filteredAnime.length === 0 ? (
               <div className="text-center py-14 sm:py-16 bg-slate-900/30 border border-slate-800 rounded-2xl p-6 sm:p-8 space-y-3">
                 <div className="text-4xl">🔍</div>
-                <h3 className="text-base sm:text-lg font-bold text-slate-300">لم يتم العثور على أنميات تطابق شروط البحث</h3>
+                <h3 className="text-base sm:text-lg font-bold text-slate-300">{t('empty.noResultsTitle')}</h3>
                 <p className="text-xs text-slate-500">
-                  جرب البحث عن كلمة أخرى، أو إضافة أنمي جديد، أو استبدال الفلاتر.
+                  {t('empty.noResultsDesc')}
                 </p>
                 <button
                   type="button"
@@ -846,7 +896,7 @@ export default function App() {
                   className="touch-btn inline-flex items-center gap-1.5 rounded-xl border border-purple-500/40 bg-purple-950/50 px-4 py-2 text-xs font-semibold text-purple-200 hover:bg-purple-900/60 cursor-pointer"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  <span>مسح الفلاتر والبحث</span>
+                  <span>{t('controls.clearFiltersAndSearch')}</span>
                 </button>
               </div>
             ) : (
@@ -866,11 +916,11 @@ export default function App() {
                           {catMeta.icon}
                         </span>
                         <h2 className="text-sm sm:text-base font-bold" style={{ color: catMeta.hex }}>
-                          {catMeta.label}
+                          {categoryLabel(catKey)}
                         </h2>
                       </div>
                       <span className="text-xs font-mono tabular-nums text-slate-500 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
-                        {list.length} أعمال
+                        {t('controls.worksCount', { count: fmtNum(list.length) })}
                       </span>
                     </div>
 
@@ -880,6 +930,8 @@ export default function App() {
                         {list.map((anime, animeIdx) => {
                           const statusMeta = STATUSES[anime.status];
                           const isPinned = pinnedAnimeSet.has(anime.id);
+                          const shouldBlurSecret =
+                            anime.category === 'secret' && appSettings.settings.experience.blurSecretTitles;
                           return (
                             <div
                               key={`compact-${anime.id || animeIdx}-${anime.nameEn || anime.name}`}
@@ -887,7 +939,12 @@ export default function App() {
                             >
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-2">
-                                  <span className="truncate font-semibold text-slate-100">{anime.name}</span>
+                                  <span
+                                    dir="auto"
+                                    className={`truncate font-semibold text-slate-100 ${shouldBlurSecret ? 'blur-xs hover:blur-none transition' : ''}`}
+                                  >
+                                    {anime.name}
+                                  </span>
                                   {statusMeta && (
                                     <span
                                       className="shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium"
@@ -897,20 +954,22 @@ export default function App() {
                                         borderColor: `${statusMeta.color}40`,
                                       }}
                                     >
-                                      {statusMeta.label}
+                                      {statusLabel(anime.status)}
                                     </span>
                                   )}
                                 </div>
                                 {anime.nameEn && anime.nameEn !== anime.name && (
-                                  <div className="truncate text-[10px] text-slate-500">{anime.nameEn}</div>
+                                  <div dir="auto" className={`truncate text-[10px] text-slate-500 ${shouldBlurSecret ? 'blur-xs hover:blur-none transition' : ''}`}>
+                                    {anime.nameEn}
+                                  </div>
                                 )}
                               </div>
                               <div className="flex items-center gap-2">
                                 <button
                                   type="button"
                                   onClick={() => userSyncState.togglePinAnime(anime.id)}
-                                  title={isPinned ? 'إلغاء التثبيت' : 'تثبيت في الأعلى'}
-                                  aria-label={isPinned ? 'إلغاء التثبيت' : 'تثبيت'}
+                                  title={isPinned ? t('card.unpin') : t('card.pinTop')}
+                                  aria-label={isPinned ? t('card.unpin') : t('card.pin')}
                                   className={`touch-btn inline-flex items-center justify-center rounded-lg border p-1.5 cursor-pointer ${
                                     isPinned
                                       ? 'border-amber-500/50 bg-amber-950/50 text-amber-300'
@@ -919,27 +978,27 @@ export default function App() {
                                 >
                                   <Pin className={`h-3.5 w-3.5 ${isPinned ? 'fill-amber-400' : ''}`} />
                                 </button>
-                                {anime.rating != null && (
-                                  <span className="text-[11px] font-semibold text-amber-300 tabular-nums">★ {anime.rating}</span>
+                                {appSettings.settings.experience.showPersonalRatings && anime.rating != null && (
+                                  <span dir="ltr" className="text-[11px] font-semibold text-amber-300 tabular-nums">★ {anime.rating}</span>
                                 )}
-                                <span className="min-w-[54px] text-center font-mono tabular-nums text-[11px] text-slate-300">
-                                  {anime.watchedEps}/{anime.episodes || '؟'}
+                                <span dir="ltr" className="min-w-[54px] text-center font-mono tabular-nums text-[11px] text-slate-300">
+                                  {anime.watchedEps}/{anime.episodes || '?'}
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => ledger.updateEpisode(anime.id, Math.max(0, (anime.watchedEps || 0) - 1))}
                                   className="touch-btn inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] font-bold text-slate-300 hover:bg-slate-800 cursor-pointer tabular-nums"
-                                  title="إنقاص حلقة"
-                                  aria-label="إنقاص حلقة"
+                                  title={t('card.decEp')}
+                                  aria-label={t('card.decEp')}
                                 >
                                   -1
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => ledger.updateEpisode(anime.id, (anime.watchedEps || 0) + 1)}
-                                  className="touch-btn inline-flex items-center justify-center rounded-lg bg-purple-600/85 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-purple-500 cursor-pointer tabular-nums"
-                                  title="زيادة حلقة"
-                                  aria-label="زيادة حلقة"
+                                  className="app-accent-btn touch-btn inline-flex items-center justify-center rounded-lg bg-purple-600/85 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-purple-500 cursor-pointer tabular-nums"
+                                  title={t('card.incEp')}
+                                  aria-label={t('card.incEp')}
                                 >
                                   +1
                                 </button>
@@ -949,7 +1008,7 @@ export default function App() {
                         })}
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 min-[1720px]:grid-cols-4 gap-3 sm:gap-4">
+                      <div className={`${getGridColumnsClass(appSettings.settings.appearance.gridColumns)} app-cards-grid gap-3 sm:gap-4`}>
                         {list.map((anime, animeIdx) => (
                           <AnimeCard
                             key={`anime-${anime.id || animeIdx}-${anime.nameEn || anime.name}`}
@@ -963,6 +1022,12 @@ export default function App() {
                             isCheckingSeason={seasons.progress.running && seasons.progress.singleId === anime.id}
                             isPinned={pinnedAnimeSet.has(anime.id)}
                             onTogglePin={userSyncState.togglePinAnime}
+                            showGlobalRatings={appSettings.settings.experience.showGlobalRatings}
+                            showPersonalRatings={appSettings.settings.experience.showPersonalRatings}
+                            showGenrePills={appSettings.settings.experience.showGenrePills}
+                            hideSpoilers={appSettings.settings.experience.hideSpoilers}
+                            blurSecretTitles={appSettings.settings.experience.blurSecretTitles}
+                            confirmBeforeDelete={appSettings.settings.experience.confirmBeforeDelete}
                           />
                         ))}
                       </div>
@@ -974,7 +1039,9 @@ export default function App() {
           </main>
 
           {/* Peak Masterpieces List */}
-          <PeakSection animeList={animeList} />
+          {appSettings.settings.experience.showPeakSection && (
+            <PeakSection animeList={animeList} />
+          )}
         </>
       )}
 
@@ -983,19 +1050,23 @@ export default function App() {
         <button
           type="button"
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          aria-label="العودة للأعلى"
-          title="العودة للأعلى"
-          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 md:bottom-14 md:right-5 z-40 h-11 w-11 rounded-full border border-purple-500/40 bg-slate-900/90 text-purple-200 shadow-xl backdrop-blur-md flex items-center justify-center hover:bg-purple-900/70 hover:text-white active:scale-95 transition-all cursor-pointer animate-fadeIn"
+          aria-label={t('app.scrollToTop')}
+          title={t('app.scrollToTop')}
+          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] end-3 md:bottom-14 md:end-5 z-40 h-11 w-11 rounded-full border border-purple-500/40 bg-slate-900/90 text-purple-200 shadow-xl backdrop-blur-md flex items-center justify-center hover:bg-purple-900/70 hover:text-white active:scale-95 transition-all cursor-pointer animate-fadeIn"
         >
           <ArrowUp className="h-4 w-4" />
         </button>
       )}
 
-      {/* Smart Arabic Assistant Widget */}
+      {/* Smart Assistant Widget */}
       <SmartChatWidget
         animeList={animeList}
         authUserId={authUserId}
         serverGeminiConfigured={googleAuth.serverGeminiConfigured}
+        aiConfig={appSettings.settings.ai}
+        activeApiKey={appSettings.apiKeys[appSettings.settings.ai.provider] || ''}
+        onUpdateAI={appSettings.updateAI}
+        onOpenSettings={openSettings}
         onAddAnime={ledger.addAnime}
         onAddMultipleAnime={ledger.addMultipleAnime}
         onUpdateProgress={ledger.updateProgress}
@@ -1003,6 +1074,34 @@ export default function App() {
         onDeleteAnimeByName={ledger.deleteByName}
         aiProvider={userSyncState.state.preferences.aiProvider}
         onAiProviderChange={provider => userSyncState.updatePreferences({ aiProvider: provider })}
+      />
+
+      {/* Customizable Settings Hub Modal */}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        initialTab={settingsInitialTab}
+        settings={appSettings.settings}
+        apiKeys={appSettings.apiKeys}
+        serverGeminiConfigured={googleAuth.serverGeminiConfigured}
+        onSetLanguage={appSettings.setLanguage}
+        onUpdateAppearance={appSettings.updateAppearance}
+        onUpdateExperience={appSettings.updateExperience}
+        onUpdateAI={appSettings.updateAI}
+        onResetAppearance={appSettings.resetAppearance}
+        onResetAll={appSettings.resetAllSettings}
+        onSaveApiKey={appSettings.setApiKey}
+        onClearApiKey={appSettings.clearApiKey}
+        onClearAllApiKeys={appSettings.clearAllApiKeys}
+        onNotify={ledger.showToast}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+        sortBy={sortBy}
+        onSortChange={setSortBy}
+        categorySystem={categorySystem}
+        onCategorySystemChange={setCategorySystemMode}
+        multiCategoryEnabled={multiCategoryEnabled}
+        onMultiCategoryChange={setMultiCategoryMode}
       />
 
       {/* Quick Watch Picker Modal */}
@@ -1073,7 +1172,7 @@ export default function App() {
 
       {/* Mobile Bottom Navigation Bar */}
       <nav
-        aria-label="التنقل السريع"
+        aria-label={t('nav.quickNav')}
         className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-purple-900/35 bg-slate-950/95 backdrop-blur-lg safe-pb"
       >
         <div className="grid grid-cols-5 items-stretch">
@@ -1085,7 +1184,7 @@ export default function App() {
             }`}
           >
             <Film className="h-4 w-4" />
-            <span>الأنمي</span>
+            <span>{t('nav.anime')}</span>
           </button>
           <button
             type="button"
@@ -1095,7 +1194,7 @@ export default function App() {
             }`}
           >
             <BookOpen className="h-4 w-4" />
-            <span>المانجا</span>
+            <span>{t('nav.manga')}</span>
           </button>
           <button
             type="button"
@@ -1105,7 +1204,7 @@ export default function App() {
             }`}
           >
             <Newspaper className="h-4 w-4" />
-            <span>الكتّاب</span>
+            <span>{t('nav.authorsShort')}</span>
           </button>
           <button
             type="button"
@@ -1113,9 +1212,9 @@ export default function App() {
             className="relative min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-indigo-300 transition-colors hover:bg-indigo-950/30 cursor-pointer"
           >
             <Tv className="h-4 w-4" />
-            <span>Stremio</span>
+            <span>{t('nav.stremio')}</span>
             {stremioPendingCount > 0 && (
-              <span className="absolute top-1.5 right-3 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-[9px] font-extrabold text-slate-950 flex items-center justify-center tabular-nums">
+              <span className="absolute top-1.5 end-3 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-[9px] font-extrabold text-slate-950 flex items-center justify-center tabular-nums">
                 {stremioPendingCount}
               </span>
             )}
@@ -1129,15 +1228,18 @@ export default function App() {
             className="min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-emerald-300 transition-colors hover:bg-emerald-950/25 cursor-pointer"
           >
             <Plus className="h-4 w-4" />
-            <span>إضافة</span>
+            <span>{t('nav.add')}</span>
           </button>
         </div>
       </nav>
 
       {/* Persistent Desktop Footer */}
-      <footer className="hidden md:block fixed bottom-0 left-0 right-0 z-30 bg-slate-950/90 border-t border-purple-900/20 py-2.5 px-4 text-center text-slate-400 text-xs font-mono tabular-nums backdrop-blur-md">
-        السجل الشامل V15 — {activeDoneCount}/{activeTotalCount} مكتمل ({globalPercent}%) • مدعوم بـ Jikan و AniList و Kitsu والمساعد الذكي • <kbd className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300">/</kbd> للبحث السريع
+      <footer className="hidden md:block fixed bottom-0 inset-x-0 z-30 bg-slate-950/90 border-t border-purple-900/20 py-2.5 px-4 text-center text-slate-400 text-xs font-mono tabular-nums backdrop-blur-md">
+        {t('app.footerSummary', { done: activeDoneCount, total: activeTotalCount, percent: globalPercent })}{' '}
+        <kbd className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300">/</kbd>{' '}
+        {t('app.footerShortcutHint')}
       </footer>
     </div>
+    </I18nProvider>
   );
 }

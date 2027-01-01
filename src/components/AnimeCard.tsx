@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimeItem, AnimeSeasonProgress, AnimeStatus } from '../types';
 import { STATUSES } from '../data/constants';
+import { getCategoryMeta, normalizeAnimeGenres } from '../lib/categories';
 import { getAnimeMetadata } from '../data/preWatchMetadata';
 import { describeSeasonInfo, isNewsworthy, KIND_LABELS } from '../lib/seasons';
+import { useI18n } from '../lib/i18n';
 import {
   Check,
   ChevronDown,
@@ -36,6 +38,12 @@ interface AnimeCardProps {
   isCheckingSeason?: boolean;
   isPinned?: boolean;
   onTogglePin?: (id: number) => void;
+  showGlobalRatings?: boolean;
+  showPersonalRatings?: boolean;
+  showGenrePills?: boolean;
+  hideSpoilers?: boolean;
+  blurSecretTitles?: boolean;
+  confirmBeforeDelete?: boolean;
 }
 
 const SEASON_BADGE_COLORS: Record<string, string> = {
@@ -56,18 +64,31 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
   isCheckingSeason = false,
   isPinned = false,
   onTogglePin,
+  showGlobalRatings = true,
+  showPersonalRatings = true,
+  showGenrePills = true,
+  hideSpoilers = false,
+  blurSecretTitles = true,
+  confirmBeforeDelete = true,
 }) => {
+  const { t, statusLabel, categoryLabel, fmtNum } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const [showSeasons, setShowSeasons] = useState(false);
   const [editingRating, setEditingRating] = useState(false);
   const [ratingDraft, setRatingDraft] = useState<string>('');
   const [showPreWatchDetails, setShowPreWatchDetails] = useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [spoilerRevealed, setSpoilerRevealed] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
 
   const statusMeta = STATUSES[anime.status] || STATUSES.watchlater;
   const isSecret = anime.category === 'secret';
   const isUnwatched = anime.status === 'watchlater' || anime.status === 'upcoming';
+  const shouldHideSynopsis = hideSpoilers && isUnwatched && !spoilerRevealed;
+  const genreSlugs = useMemo(
+    () => (isSecret ? [] : normalizeAnimeGenres(anime.genres)),
+    [isSecret, anime.genres]
+  );
 
   const watched = Math.max(0, anime.watchedEps || 0);
   const total = Math.max(0, Number(anime.episodes) || 0);
@@ -133,7 +154,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
   return (
     <div
       onClick={() => setExpanded(!expanded)}
-      className="card-cv flex flex-col justify-between bg-purple-900/5 hover:bg-purple-900/15 border border-purple-900/20 hover:border-purple-500/40 rounded-xl p-3.5 sm:p-4 transition-colors duration-200 cursor-pointer shadow-sm group relative"
+      className="app-card card-cv flex flex-col justify-between bg-purple-900/5 hover:bg-purple-900/15 border border-purple-900/20 hover:border-purple-500/40 rounded-xl p-3.5 sm:p-4 transition-colors duration-200 cursor-pointer shadow-sm group relative"
     >
       <div className="flex items-start gap-3">
         {/* Thumbnail Image */}
@@ -153,7 +174,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
           <div
             className="flex w-14 h-20 items-center justify-center rounded-lg border border-slate-800 bg-slate-900/80 shrink-0 text-lg select-none"
             style={{ color: statusMeta.color }}
-            title={statusMeta.label}
+            title={statusLabel(anime.status)}
           >
             {statusMeta.dot}
           </div>
@@ -162,9 +183,9 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
         {/* Core Metadata & Dual Ratings */}
         <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between gap-2">
-            <h3 className="text-xs sm:text-sm font-semibold text-slate-100 leading-snug line-clamp-2 min-w-0">
+            <h3 dir="auto" className="text-xs sm:text-sm font-semibold text-slate-100 leading-snug line-clamp-2 min-w-0">
               {isSecret ? (
-                <span className="inline-flex items-center gap-1.5 text-slate-400">
+                <span className={`inline-flex items-center gap-1.5 text-slate-400 ${blurSecretTitles ? 'blur-xs hover:blur-none transition-all' : ''}`}>
                   <span>🔒</span> {anime.name}
                 </span>
               ) : (
@@ -177,7 +198,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                 e.stopPropagation();
                 setExpanded(prev => !prev);
               }}
-              aria-label={expanded ? 'طي التفاصيل' : 'عرض التفاصيل'}
+              aria-label={expanded ? t('card.collapse') : t('card.expand')}
               aria-expanded={expanded}
               className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-slate-800/70 hover:text-slate-200 cursor-pointer"
             >
@@ -187,44 +208,73 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
 
           {/* ISOLATED RATING BADGES */}
           <div className="flex items-center gap-1.5 flex-wrap mt-1">
-            {/* 1. Global Rating Badge */}
-            <span
-              className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-mono font-semibold text-amber-300 bg-amber-950/40 border border-amber-500/30 px-1.5 py-0.5 rounded shadow-xs tabular-nums"
-              title="التقييم العالمي الموثق (MAL / IMDb / AniList)"
-            >
-              <Globe className="w-2.5 h-2.5 text-amber-400" />
-              <span>★ {globalScore.toFixed(1)}/10</span>
-              <span className="text-[9px] text-amber-400/70 font-sans hidden sm:inline">(عالمي)</span>
-            </span>
+            {showGlobalRatings && (
+              <span
+                dir="ltr"
+                className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-mono font-semibold text-amber-300 bg-amber-950/40 border border-amber-500/30 px-1.5 py-0.5 rounded shadow-xs tabular-nums"
+                title={t('card.global')}
+              >
+                <Globe className="w-2.5 h-2.5 text-amber-400" />
+                <span>★ {globalScore.toFixed(1)}/10</span>
+                <span className="text-[9px] text-amber-400/70 font-sans hidden sm:inline">({t('card.global')})</span>
+              </span>
+            )}
 
             {anime.metadataSource && (
               <span
                 className="inline-flex items-center gap-1 text-[9px] font-medium text-cyan-200 bg-cyan-950/40 border border-cyan-700/30 px-1.5 py-0.5 rounded"
-                title="مصدر بيانات هذا العمل؛ راجعه عند وجود اختلافات"
+                dir="ltr"
               >
-                بيانات: {anime.metadataSource}
+                {t('card.source')} {anime.metadataSource}
               </span>
             )}
 
-            {/* 2. Personal Rating Badge */}
-            {personalScore && (
+            {showPersonalRatings && personalScore && (
               <span
+                dir="ltr"
                 className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-mono font-semibold text-emerald-300 bg-emerald-950/40 border border-emerald-500/30 px-1.5 py-0.5 rounded shadow-xs tabular-nums"
-                title="تقييمك الشخصي المسجل"
+                title={t('card.personal')}
               >
                 <Star className="w-2.5 h-2.5 fill-emerald-400 text-emerald-400" />
                 <span>{personalScore}</span>
-                <span className="text-[9px] text-emerald-400/70 font-sans hidden sm:inline">(شخصي)</span>
+                <span className="text-[9px] text-emerald-400/70 font-sans hidden sm:inline">({t('card.personal')})</span>
               </span>
             )}
           </div>
 
           <div className="text-[11px] text-slate-400 font-mono truncate mt-1 tabular-nums">
-            {anime.nameEn} • ({watched.toLocaleString('ar-EG')} / {total > 0 ? total.toLocaleString('ar-EG') : 'غير معروف'} حلقة)
+            <span dir="auto">{anime.nameEn}</span> •{' '}
+            <span dir="ltr">({fmtNum(watched)} / {total > 0 ? fmtNum(total) : t('card.unknown')} {t('card.episode')})</span>
             {anime.releasedEpisodes != null && total > 0 && anime.releasedEpisodes < total && (
-              <span className="text-cyan-400/90 mr-1.5">• صدر {anime.releasedEpisodes}</span>
+              <span className="text-cyan-400/90 ms-1.5">• {t('card.released')} {anime.releasedEpisodes}</span>
             )}
           </div>
+
+          {!isSecret && showGenrePills && genreSlugs.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1 mt-1.5" aria-label={t('card.genres')}>
+              {(expanded ? genreSlugs : genreSlugs.slice(0, 3)).map(slug => {
+                const gMeta = getCategoryMeta(slug);
+                return (
+                  <span
+                    key={slug}
+                    className="inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-medium leading-none"
+                    style={{
+                      color: gMeta.hex,
+                      borderColor: `${gMeta.hex}45`,
+                      backgroundColor: `${gMeta.hex}18`,
+                    }}
+                  >
+                    {categoryLabel(slug)}
+                  </span>
+                );
+              })}
+              {!expanded && genreSlugs.length > 3 && (
+                <span className="inline-flex items-center rounded-md border border-slate-700 bg-slate-900/70 px-1.5 py-0.5 text-[10px] font-mono text-slate-400 leading-none" dir="ltr">
+                  +{genreSlugs.length - 3}
+                </span>
+              )}
+            </div>
+          )}
 
           {anime.seasonInfo && isNewsworthy(anime.seasonInfo) && (
             <div className="mt-1.5">
@@ -291,22 +341,22 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                 key={s.key || `${s.anilistId ?? 's'}-${i}`}
                 className={`flex items-center gap-2 rounded-md px-2 py-1 ${isExcluded ? 'bg-slate-900/40 text-slate-500' : 'bg-slate-900/60'}`}
               >
-                <span className="truncate flex-1" title={s.title || `الموسم ${i + 1}`}>
-                  {s.title || `الموسم ${i + 1}`}
+                <span className="truncate flex-1" title={s.title || `Season ${i + 1}`} dir="auto">
+                  {s.title || `Season ${i + 1}`}
                   {s.format && s.format !== 'TV' && (
-                    <span className="mr-1 rounded bg-slate-800 px-1 py-0.2 text-[9px] text-slate-400">
+                    <span className="ms-1 rounded bg-slate-800 px-1 py-0.2 text-[9px] text-slate-400">
                       {s.format}
                     </span>
                   )}
                   {isExcluded && (
-                    <span className="mr-1 text-[9px] text-slate-500">(مستثنى)</span>
+                    <span className="ms-1 text-[9px] text-slate-500">{t('card.excluded')}</span>
                   )}
                   {isUnreleased && (
-                    <span className="mr-1 text-[9px] text-amber-400/90">(لم يُعرض بعد)</span>
+                    <span className="ms-1 text-[9px] text-amber-400/90">{t('card.notAired')}</span>
                   )}
                 </span>
-                <span className={`font-mono text-[10px] tabular-nums ${seasonDone ? 'text-emerald-400' : 'text-slate-300'}`}>
-                  {w}/{t || '؟'}
+                <span className={`font-mono text-[10px] tabular-nums ${seasonDone ? 'text-emerald-400' : 'text-slate-300'}`} dir="ltr">
+                  {w}/{t || '?'}
                 </span>
                 <span className="hidden sm:block w-12 h-1 bg-slate-950 rounded-full overflow-hidden shrink-0">
                   <span
@@ -320,7 +370,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                       type="button"
                       onClick={(e) => adjustSeason(e, -1)}
                       disabled={w <= 0}
-                      title="إنقاص حلقة من هذا الموسم"
+                      title={t('card.decEp')}
                       className="rounded border border-slate-700 bg-slate-950 px-2 py-1 min-h-[34px] sm:min-h-[24px] text-[11px] text-slate-300 hover:text-white disabled:opacity-30 cursor-pointer"
                     >
                       -
@@ -329,7 +379,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                       type="button"
                       onClick={(e) => adjustSeason(e, 1)}
                       disabled={isUnreleased || (maxAllowed > 0 && w >= maxAllowed)}
-                      title={isUnreleased ? 'هذا الجزء لم يُعرض بعد' : 'إضافة حلقة لهذا الموسم (+1)'}
+                      title={isUnreleased ? t('card.notAired') : t('card.incEp')}
                       className="rounded bg-purple-700/80 px-2 py-1 min-h-[34px] sm:min-h-[24px] text-[11px] font-bold text-white hover:bg-purple-600 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                     >
                       +1
@@ -353,7 +403,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
               border: `1px solid ${statusMeta.color}40`,
             }}
           >
-            {statusMeta.label}
+            {statusLabel(anime.status)}
           </span>
           {(anime.seasonProgress?.length ?? 0) > 1 && (
             <button
@@ -365,7 +415,7 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
               className="inline-flex items-center gap-1 rounded-md border border-slate-800 bg-slate-900/70 px-2.5 min-h-[36px] sm:min-h-[30px] text-[10px] font-medium text-slate-300 hover:border-purple-500/40 hover:text-purple-200 transition-colors cursor-pointer"
             >
               <Layers className="h-3 w-3 text-purple-400" />
-              <span>المواسم ({anime.seasonProgress!.length})</span>
+              <span>{t('card.seasons')} ({anime.seasonProgress!.length})</span>
               {showSeasons ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
             </button>
           )}
@@ -379,8 +429,8 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                 e.stopPropagation();
                 onTogglePin(anime.id);
               }}
-              title={isPinned ? 'إلغاء التثبيت' : 'تثبيت في الأعلى (متزامن عبر الأجهزة)'}
-              aria-label={isPinned ? 'إلغاء التثبيت' : 'تثبيت'}
+              title={isPinned ? t('card.unpin') : t('card.pinTop')}
+              aria-label={isPinned ? t('card.unpin') : t('card.pin')}
               className={`touch-btn inline-flex items-center justify-center rounded-lg border px-2 py-1.5 transition cursor-pointer ${
                 isPinned
                   ? 'border-amber-500/50 bg-amber-950/50 text-amber-300'
@@ -394,8 +444,8 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
             <button
               type="button"
               onClick={handleDecrementEpisode}
-              title="إنقاص حلقة (-1)"
-              aria-label="إنقاص حلقة"
+              title={t('card.decEp')}
+              aria-label={t('card.decEp')}
               className="touch-btn inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-950/70 px-2.5 py-1.5 text-xs font-mono text-slate-300 hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <Minus className="w-3.5 h-3.5" />
@@ -405,8 +455,8 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
             <button
               type="button"
               onClick={handleIncrementEpisode}
-              title="إضافة حلقة مشاهدة (+1)"
-              aria-label="إضافة حلقة"
+              title={t('card.incEp')}
+              aria-label={t('card.incEp')}
               className="touch-btn inline-flex items-center justify-center gap-1 bg-purple-950/70 hover:bg-purple-600 text-purple-200 hover:text-white border border-purple-500/40 px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all active:scale-95 cursor-pointer"
             >
               <PlusCircle className="w-3.5 h-3.5" />
@@ -487,22 +537,22 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
           {/* Change Status & Episode Controller */}
           <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 p-2.5 rounded-lg border border-slate-800">
             <div className="flex items-center gap-2">
-              <span className="text-[11px] text-slate-400">تغيير الحالة:</span>
+              <span className="text-[11px] text-slate-400">{t('card.statusChange')}:</span>
               <select
                 value={anime.status}
                 onChange={(e) => onUpdateStatus(anime.id, e.target.value as AnimeStatus)}
-                className="bg-slate-900 border border-slate-800 text-slate-200 text-xs rounded-md px-2 py-1 focus:outline-none focus:border-purple-500 cursor-pointer"
+                className="bg-slate-900 border border-slate-800 text-slate-200 text-base sm:text-xs rounded-md px-2 py-1 focus:outline-none focus:border-purple-500 cursor-pointer"
               >
-                {Object.entries(STATUSES).map(([stKey, stMeta]) => (
+                {Object.keys(STATUSES).map((stKey) => (
                   <option key={stKey} value={stKey} className="bg-slate-900">
-                    {stMeta.label}
+                    {statusLabel(stKey as AnimeStatus)}
                   </option>
                 ))}
               </select>
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="text-[11px] text-slate-400">الحلقات المشاهدة:</span>
+              <span className="text-[11px] text-slate-400">{t('card.episode')}:</span>
               <input
                 type="number"
                 min={0}
@@ -523,12 +573,12 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                 }}
                 className="w-16 bg-slate-900 border border-slate-800 text-slate-100 text-base sm:text-xs font-mono rounded-md px-2 py-1 text-center focus:outline-none focus:border-purple-500"
               />
-              <span className="text-xs text-slate-500 font-mono">/ {total > 0 ? total.toLocaleString('ar-EG') : 'عدد غير معروف'}</span>
+              <span className="text-xs text-slate-500 font-mono" dir="ltr">/ {total > 0 ? fmtNum(total) : t('card.unknown')}</span>
             </div>
           </div>
 
           {anime.episodeStopped && (
-            <div className="text-xs text-rose-300/90 italic bg-rose-950/20 border border-rose-900/30 p-2 rounded-lg">
+            <div className="text-xs text-rose-300/90 italic bg-rose-950/20 border border-rose-900/30 p-2 rounded-lg" dir="auto">
               📌 {anime.episodeStopped}
             </div>
           )}
@@ -536,22 +586,21 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
           {onCheckSeason && (
             <div className="bg-slate-950/60 border border-slate-800 p-2.5 rounded-lg space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="text-xs text-sky-400 font-medium">حالة المواسم:</div>
+                <div className="text-xs text-sky-400 font-medium">{t('card.seasons')}:</div>
                 <button
                   onClick={() => onCheckSeason(anime.id)}
                   disabled={isCheckingSeason}
                   className="flex items-center gap-1 text-[11px] text-sky-300 hover:text-white bg-sky-950/50 hover:bg-sky-700 border border-sky-800/50 px-2 py-0.5 rounded transition-all disabled:opacity-50 cursor-pointer"
                 >
                   {isCheckingSeason ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
-                  فحص هذا العمل
+                  {t('card.checkSeason')}
                 </button>
               </div>
               {anime.seasonInfo ? (
                 <>
-                  <div className="text-xs text-slate-200">{describeSeasonInfo(anime.seasonInfo)}</div>
+                  <div className="text-xs text-slate-200" dir="auto">{describeSeasonInfo(anime.seasonInfo)}</div>
                   {anime.seasonInfo.matchedTitle && (
-                    <div className="text-[10px] text-slate-500">
-                      مطابق مع:{' '}
+                    <div className="text-[10px] text-slate-500" dir="auto">
                       {anime.seasonInfo.siteUrl ? (
                         <a href={anime.seasonInfo.siteUrl} target="_blank" rel="noreferrer" className="underline hover:text-sky-400">
                           {anime.seasonInfo.matchedTitle}
@@ -563,44 +612,63 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                   )}
                 </>
               ) : (
-                <div className="text-[11px] text-slate-500">لم يُفحص بعد</div>
+                <div className="text-[11px] text-slate-500">—</div>
               )}
             </div>
           )}
 
           {anime.nextRelease && !anime.seasonInfo && (
             <div className="bg-sky-950/20 border border-sky-800/40 p-2.5 rounded-lg">
-              <div className="text-xs text-sky-400 font-medium">مستجدات الإصدار:</div>
-              <div className="text-xs text-slate-200 mt-1">
+              <div className="text-xs text-sky-200 mt-1" dir="auto">
                 [{anime.nextRelease.type}] {anime.nextRelease.title}
               </div>
-              <div className="text-[11px] text-amber-300 font-mono mt-1">
+              <div className="text-[11px] text-amber-300 font-mono mt-1" dir="ltr">
                 📅 {anime.nextRelease.date}
               </div>
             </div>
           )}
 
           {anime.synopsis && (
-            <div className="text-xs text-slate-300 leading-relaxed bg-slate-900/30 p-2.5 rounded-lg italic">
-              &quot;{anime.synopsis}&quot;
-            </div>
+            shouldHideSynopsis ? (
+              <button
+                type="button"
+                onClick={() => setSpoilerRevealed(true)}
+                className="w-full text-start text-xs text-amber-200/90 bg-amber-950/25 border border-amber-500/30 p-2.5 rounded-lg hover:bg-amber-950/40 cursor-pointer"
+              >
+                👁 {t('card.spoilerHidden')}
+              </button>
+            ) : (
+              <div className="space-y-1">
+                <div dir="auto" className="text-xs text-slate-300 leading-relaxed bg-slate-900/30 p-2.5 rounded-lg italic">
+                  &quot;{anime.synopsis}&quot;
+                </div>
+                {hideSpoilers && isUnwatched && spoilerRevealed && (
+                  <button
+                    type="button"
+                    onClick={() => setSpoilerRevealed(false)}
+                    className="text-[10px] text-amber-300/80 hover:underline cursor-pointer"
+                  >
+                    {t('card.spoilerHideAgain')}
+                  </button>
+                )}
+              </div>
+            )
           )}
 
           <div className="rounded-lg border border-slate-800 bg-slate-950/55 p-2.5 space-y-2">
-            <div className="text-[11px] font-semibold text-slate-300">أين يمكن مشاهدته؟ <span className="font-normal text-slate-500">— ابحث في الخدمات</span></div>
+            <div className="text-[11px] font-semibold text-slate-300">{t('card.watch')}</div>
             <div className="flex flex-wrap gap-1.5">
-              <a href={`https://www.justwatch.com/ae/search?q=${watchQuery}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} className="inline-flex items-center gap-1 rounded-md border border-amber-500/20 bg-amber-950/20 px-2 py-1 text-[10px] text-amber-200 hover:bg-amber-900/40">JustWatch الإمارات <ExternalLink className="h-3 w-3" /></a>
+              <a href={`https://www.justwatch.com/ae/search?q=${watchQuery}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} className="inline-flex items-center gap-1 rounded-md border border-amber-500/20 bg-amber-950/20 px-2 py-1 text-[10px] text-amber-200 hover:bg-amber-900/40">JustWatch UAE <ExternalLink className="h-3 w-3" /></a>
               <a href={`https://www.crunchyroll.com/search?q=${watchQuery}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} className="inline-flex items-center gap-1 rounded-md border border-orange-500/20 bg-orange-950/20 px-2 py-1 text-[10px] text-orange-200 hover:bg-orange-900/40">Crunchyroll <ExternalLink className="h-3 w-3" /></a>
               <a href={`https://www.netflix.com/search?q=${watchQuery}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} className="inline-flex items-center gap-1 rounded-md border border-rose-500/20 bg-rose-950/20 px-2 py-1 text-[10px] text-rose-200 hover:bg-rose-900/40">Netflix <ExternalLink className="h-3 w-3" /></a>
-              <a href={`https://www.google.com/search?q=${watchQuery} anime official streaming UAE`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-800">بحث موسّع <ExternalLink className="h-3 w-3" /></a>
+              <a href={`https://www.google.com/search?q=${watchQuery} anime official streaming UAE`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-800">{t('controls.globalSearch')} <ExternalLink className="h-3 w-3" /></a>
             </div>
-            <p className="text-[10px] text-slate-600">التوفر حسب الدولة وحقوق العرض؛ لا تعني هذه الروابط أن العمل متاح على الخدمة المحددة.</p>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
               <Star className="w-3.5 h-3.5 text-amber-400" />
-              <span>التقييم الشخصي:</span>
+              <span>{t('card.personal')}:</span>
               {editingRating ? (
                 <div className="flex items-center gap-1">
                   <input
@@ -626,16 +694,16 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                   <button
                     type="button"
                     onClick={handleSaveRating}
-                    title="حفظ التقييم"
+                    title={t('card.save')}
                     className="inline-flex items-center gap-0.5 rounded bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 min-h-[34px] sm:min-h-0 text-[10px] font-bold text-white cursor-pointer"
                   >
                     <Check className="w-3 h-3" />
-                    <span>حفظ</span>
+                    <span>{t('card.save')}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditingRating(false)}
-                    title="إلغاء"
+                    title={t('card.cancel')}
                     className="inline-flex items-center justify-center rounded bg-slate-800 hover:bg-slate-700 p-1.5 min-h-[34px] min-w-[34px] sm:min-h-0 sm:min-w-0 text-slate-300 cursor-pointer"
                   >
                     <X className="w-3 h-3" />
@@ -647,10 +715,10 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                         onUpdateRating(anime.id, null);
                         setEditingRating(false);
                       }}
-                      title="مسح التقييم الشخصي"
+                      title={t('card.delete')}
                       className="rounded border border-rose-500/30 bg-rose-950/40 px-2.5 py-1.5 min-h-[34px] sm:min-h-0 text-[10px] text-rose-300 hover:bg-rose-900/50 cursor-pointer"
                     >
-                      مسح
+                      {t('card.delete')}
                     </button>
                   )}
                 </div>
@@ -663,30 +731,21 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                       setEditingRating(true);
                     }}
                     className="text-amber-400 font-mono font-bold hover:underline cursor-pointer flex items-center gap-1 min-h-[34px] sm:min-h-0"
+                    dir="ltr"
                   >
-                    {anime.rating != null ? `★ ${anime.rating}/10` : 'إضافة تقييم شخصي'}
+                    {anime.rating != null ? `★ ${anime.rating}/10` : t('card.rate')}
                     <Edit3 className="w-3 h-3 text-slate-500" />
                   </button>
-                  {anime.rating != null && (
-                    <button
-                      type="button"
-                      onClick={() => onUpdateRating(anime.id, null)}
-                      title="مسح التقييم الشخصي"
-                      className="text-[10px] text-slate-500 hover:text-rose-400 cursor-pointer px-1 py-1"
-                    >
-                      (مسح)
-                    </button>
-                  )}
                 </div>
               )}
             </div>
 
-            {isConfirmingDelete ? (
+            {confirmBeforeDelete && isConfirmingDelete ? (
               <div
                 onClick={(e) => e.stopPropagation()}
                 className="flex items-center gap-1.5 bg-rose-950/60 border border-rose-800/60 px-2 py-1 rounded text-xs animate-fadeIn"
               >
-                <span className="text-rose-200 text-[11px]">تأكيد الحذف؟</span>
+                <span className="text-rose-200 text-[11px]">{t('card.confirmDelete')}?</span>
                 <button
                   onClick={() => {
                     onDeleteAnime(anime.id);
@@ -694,25 +753,29 @@ const AnimeCardComponent: React.FC<AnimeCardProps> = ({
                   }}
                   className="bg-rose-600 hover:bg-rose-500 text-white px-2.5 py-1.5 min-h-[34px] sm:min-h-0 rounded text-[10px] font-bold transition-all cursor-pointer"
                 >
-                  نعم، احذف
+                  {t('card.delete')}
                 </button>
                 <button
                   onClick={() => setIsConfirmingDelete(false)}
                   className="bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1.5 min-h-[34px] sm:min-h-0 rounded text-[10px] transition-all cursor-pointer"
                 >
-                  إلغاء
+                  {t('card.cancel')}
                 </button>
               </div>
             ) : (
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  setIsConfirmingDelete(true);
+                  if (confirmBeforeDelete) {
+                    setIsConfirmingDelete(true);
+                  } else {
+                    onDeleteAnime(anime.id);
+                  }
                 }}
                 className="text-slate-500 hover:text-rose-400 text-xs flex items-center gap-1 transition-all cursor-pointer px-2 py-1.5 min-h-[34px] sm:min-h-0 rounded hover:bg-rose-950/30"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>حذف</span>
+                <span>{t('card.delete')}</span>
               </button>
             )}
           </div>

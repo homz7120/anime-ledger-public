@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AnimeCategory, AnimeStatus, CategorySystem } from '../types';
 import { STATUSES } from '../data/constants';
 import { getCategoryMeta } from '../lib/categories';
+import { useI18n } from '../lib/i18n';
 import {
   Search,
   Filter,
@@ -78,6 +79,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
   filteredCount,
   onResetFilters,
 }) => {
+  const { t, statusLabel, categoryLabel, fmtNum } = useI18n();
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const activeFilterCount =
@@ -97,16 +99,17 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
   };
 
   return (
-    <section className="sticky top-14 sm:top-[60px] z-30 border-b border-purple-900/20 bg-slate-950/90 backdrop-blur-md">
+    <section className="app-header sticky top-14 sm:top-[60px] z-30 border-b border-purple-900/20 bg-slate-950/90 backdrop-blur-md">
       <div className="app-container py-2.5 sm:py-3.5 space-y-2.5 sm:space-y-3">
         {/* Search & Main Actions Row */}
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 flex-1 min-w-0 lg:max-w-lg">
             <div className="relative flex-1 min-w-0">
-              <Search className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-500 absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
+                dir="auto"
                 value={searchQuery}
                 onChange={e => onSearchChange(e.target.value)}
                 onKeyDown={e => {
@@ -121,21 +124,21 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
                     }
                   }
                 }}
-                placeholder="بحث بالعربية أو الإنجليزية (Enter للعالمي)..."
-                aria-label="بحث في الأنميات"
-                className="w-full min-h-[42px] sm:min-h-[38px] bg-slate-900 border border-slate-800 rounded-xl pr-10 pl-10 py-1.5 text-base sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500 transition-colors"
+                placeholder={t('controls.searchPlaceholder')}
+                aria-label={t('controls.searchAria')}
+                className="w-full min-h-[42px] sm:min-h-[38px] bg-slate-900 border border-slate-800 rounded-xl ps-10 pe-10 py-1.5 text-base sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500 transition-colors"
               />
               {searchQuery ? (
                 <button
                   type="button"
                   onClick={() => onSearchChange('')}
-                  aria-label="مسح البحث"
-                  className="absolute left-1 top-1/2 -translate-y-1/2 flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-slate-400 hover:text-slate-100 cursor-pointer"
+                  aria-label={t('controls.clearSearch')}
+                  className="absolute end-1 top-1/2 -translate-y-1/2 flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-slate-400 hover:text-slate-100 cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
               ) : (
-                <kbd className="hidden lg:inline-flex items-center justify-center absolute left-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-700 bg-slate-950/90 px-1.5 py-0.5 font-mono text-[10px] text-slate-500 pointer-events-none">
+                <kbd className="hidden lg:inline-flex items-center justify-center absolute end-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-700 bg-slate-950/90 px-1.5 py-0.5 font-mono text-[10px] text-slate-500 pointer-events-none">
                   /
                 </kbd>
               )}
@@ -153,7 +156,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
               }`}
             >
               <SlidersHorizontal className="h-4 w-4" />
-              <span>الفلاتر</span>
+              <span>{t('controls.filters')}</span>
               {activeFilterCount > 0 && (
                 <span className="rounded-full bg-purple-600 px-1.5 py-0.5 font-mono text-[10px] text-white tabular-nums">
                   {activeFilterCount}
@@ -168,19 +171,19 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
               type="button"
               onClick={onOpenQuickWatch}
               className="touch-btn shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-950/35 px-3 min-h-[40px] sm:min-h-[36px] text-xs font-medium text-amber-200 transition hover:bg-amber-900/50 cursor-pointer"
-              title="اقتراح عشوائي ذكي من قائمتك"
+              title={t('controls.quickWatchTitle')}
             >
               <Dices className="h-3.5 w-3.5" />
-              <span>ماذا أشاهد؟</span>
+              <span>{t('controls.quickWatch')}</span>
             </button>
             <button
               type="button"
               onClick={onOpenStremioSync}
               className="touch-btn shrink-0 relative inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-500/45 bg-indigo-950/40 px-3 min-h-[40px] sm:min-h-[36px] text-xs font-medium text-indigo-200 transition hover:bg-indigo-900/60 cursor-pointer"
-              title="مزامنة الحلقات المعلّمة بصح ✓ من Stremio عبر لوحة المعاينة"
+              title={t('controls.stremioTitle')}
             >
               <Tv className="h-3.5 w-3.5" />
-              <span>Stremio</span>
+              <span>{t('nav.stremio')}</span>
               {stremioPendingCount > 0 && (
                 <span className="rounded-full bg-emerald-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950 tabular-nums">
                   {stremioPendingCount}
@@ -192,10 +195,10 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
                 type="button"
                 onClick={onOpenRecategorize}
                 className="touch-btn shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/35 px-3 min-h-[40px] sm:min-h-[36px] text-xs font-medium text-emerald-200 transition hover:bg-emerald-900/50 cursor-pointer"
-                title="إعادة تصنيف آمنة عبر AniList مع معاينة التغييرات قبل التطبيق"
+                title={t('controls.recategorizeTitle')}
               >
                 <Tags className="h-3.5 w-3.5" />
-                <span>إعادة تصنيف</span>
+                <span>{t('controls.recategorize')}</span>
               </button>
             )}
             <button
@@ -203,17 +206,17 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
               onClick={onSearchOnline}
               disabled={!searchQuery.trim() || onlineSearching}
               className="touch-btn shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-cyan-700/50 bg-cyan-950/40 px-3 min-h-[40px] sm:min-h-[36px] text-xs font-medium text-cyan-200 transition hover:bg-cyan-900/60 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-              title="ابحث عبر AniList أولاً، ثم MyAnimeList (Jikan)، ثم Kitsu"
+              title={t('controls.globalSearchTitle')}
             >
               {onlineSearching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
-              <span>{onlineSearching ? 'جارٍ البحث' : 'بحث عالمي'}</span>
+              <span>{onlineSearching ? t('controls.searching') : t('controls.globalSearch')}</span>
             </button>
             <div className="shrink-0 flex items-center rounded-xl border border-slate-800 bg-slate-900 p-0.5">
               <button
                 type="button"
                 onClick={() => onViewModeChange('cards')}
-                title="عرض البطاقات"
-                aria-label="عرض البطاقات"
+                title={t('controls.viewCards')}
+                aria-label={t('controls.viewCards')}
                 aria-pressed={viewMode === 'cards'}
                 className={`touch-btn inline-flex items-center justify-center rounded-lg px-2.5 min-h-[36px] sm:min-h-[32px] transition cursor-pointer ${viewMode === 'cards' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}
               >
@@ -222,8 +225,8 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
               <button
                 type="button"
                 onClick={() => onViewModeChange('compact')}
-                title="عرض مضغوط"
-                aria-label="عرض مضغوط"
+                title={t('controls.viewCompact')}
+                aria-label={t('controls.viewCompact')}
                 aria-pressed={viewMode === 'compact'}
                 className={`touch-btn inline-flex items-center justify-center rounded-lg px-2.5 min-h-[36px] sm:min-h-[32px] transition cursor-pointer ${viewMode === 'compact' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}
               >
@@ -235,13 +238,13 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
               <select
                 value={sortBy}
                 onChange={e => onSortChange(e.target.value as 'default' | 'rating' | 'episodes' | 'name')}
-                aria-label="ترتيب الأنميات"
+                aria-label={t('controls.sortAria')}
                 className="bg-transparent border-none text-slate-200 text-xs focus:outline-none cursor-pointer"
               >
-                <option value="default" className="bg-slate-900">الترتيب الافتراضي</option>
-                <option value="rating" className="bg-slate-900">أعلى التقييمات ★</option>
-                <option value="episodes" className="bg-slate-900">أكثر الحلقات 🎬</option>
-                <option value="name" className="bg-slate-900">أبجدياً (الاسم)</option>
+                <option value="default" className="bg-slate-900">{t('controls.sortDefault')}</option>
+                <option value="rating" className="bg-slate-900">{t('controls.sortRating')}</option>
+                <option value="episodes" className="bg-slate-900">{t('controls.sortEpisodes')}</option>
+                <option value="name" className="bg-slate-900">{t('controls.sortName')}</option>
               </select>
             </div>
             <button
@@ -250,7 +253,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
               className="hidden sm:inline-flex md:hidden shrink-0 items-center justify-center gap-1 bg-purple-600 text-white px-3 min-h-[36px] rounded-xl text-xs font-medium cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>إضافة</span>
+              <span>{t('nav.add')}</span>
             </button>
           </div>
         </div>
@@ -261,10 +264,10 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
               {onCategorySystemChange && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-slate-400 font-medium">نظام التصنيفات:</span>
+                  <span className="text-slate-400 font-medium">{t('controls.categorySystem')}</span>
                   <div
                     role="group"
-                    aria-label="نظام التصنيفات"
+                    aria-label={t('controls.categorySystem')}
                     className="inline-flex items-center rounded-lg border border-slate-800 bg-slate-950 p-0.5"
                   >
                     <button
@@ -277,7 +280,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      موسّع
+                      {t('controls.categoryExpanded')}
                     </button>
                     <button
                       type="button"
@@ -289,18 +292,18 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      كلاسيكي محدود
+                      {t('controls.categoryLegacy')}
                     </button>
                   </div>
                 </div>
               )}
 
-              {categorySystem === 'expanded' && onMultiCategoryChange && (
+              {onMultiCategoryChange && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-slate-400 font-medium">وضع فلترة التصنيفات:</span>
+                  <span className="text-slate-400 font-medium">{t('controls.filterMode')}</span>
                   <div
                     role="group"
-                    aria-label="وضع فلترة التصنيفات"
+                    aria-label={t('controls.filterMode')}
                     className="inline-flex items-center rounded-lg border border-slate-800 bg-slate-950 p-0.5"
                   >
                     <button
@@ -313,7 +316,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      متعدد (كرانشي رول)
+                      {t('controls.multiCategory')}
                     </button>
                     <button
                       type="button"
@@ -325,7 +328,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      الأساسي فقط
+                      {t('controls.primaryOnly')}
                     </button>
                   </div>
                 </div>
@@ -334,11 +337,11 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
             {typeof totalCount === 'number' && (
               <div className="hidden sm:flex items-center gap-2 text-slate-400 tabular-nums">
                 <span>
-                  الكل: <strong className="text-slate-200">{totalCount}</strong>
+                  {t('controls.all')}: <strong className="text-slate-200">{fmtNum(totalCount)}</strong>
                 </span>
                 {selectedCategory !== 'all' && typeof filteredCount === 'number' && (
                   <span>
-                    • المعروض: <strong className="text-purple-300">{filteredCount}</strong>
+                    • {t('controls.shown')} <strong className="text-purple-300">{fmtNum(filteredCount)}</strong>
                   </span>
                 )}
               </div>
@@ -350,9 +353,9 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
         <div className={`${mobileFiltersOpen ? 'block' : 'hidden'} md:block space-y-2.5 pt-1`}>
           {/* Dynamic Categories Filter Tabs */}
           <div className="flex flex-col md:flex-row md:items-center gap-1.5 md:gap-2">
-            <div className="text-[11px] text-slate-500 font-medium flex items-center gap-1 shrink-0 md:w-20">
+            <div className="text-[11px] text-slate-500 font-medium flex items-center gap-1 shrink-0 md:w-24">
               <Filter className="w-3 h-3" />
-              <span>التصنيفات:</span>
+              <span>{t('controls.categories')}</span>
             </div>
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar snap-x md:flex-wrap pb-0.5 md:pb-0">
               <button
@@ -364,7 +367,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
                     : 'bg-slate-900/60 text-slate-400 border border-slate-800 hover:text-slate-200'
                 }`}
               >
-                الكل
+                {t('controls.all')}
               </button>
               {availableCategories.map(key => {
                 const meta = getCategoryMeta(key);
@@ -383,7 +386,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
                     style={isSelected ? { backgroundColor: meta.hex, color: '#ffffff' } : {}}
                   >
                     <span>{meta.icon}</span>
-                    <span>{meta.label}</span>
+                    <span>{categoryLabel(key)}</span>
                     {typeof count === 'number' && count > 0 && key !== 'watchlater' && (
                       <span className={`text-[10px] font-mono tabular-nums ${isSelected ? 'text-white/85' : 'text-slate-500'}`}>
                         {count}
@@ -397,7 +400,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
 
           {/* Status Filter Pills */}
           <div className="flex flex-col md:flex-row md:items-center gap-1.5 md:gap-2">
-            <div className="text-[11px] text-slate-500 font-medium shrink-0 md:w-20">الحالة:</div>
+            <div className="text-[11px] text-slate-500 font-medium shrink-0 md:w-24">{t('controls.status')}</div>
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar snap-x md:flex-wrap pb-0.5 md:pb-0">
               <button
                 type="button"
@@ -408,7 +411,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
                     : 'bg-slate-900/40 text-slate-400 border border-slate-800 hover:text-slate-300'
                 }`}
               >
-                جميع الحالات
+                {t('controls.allStatuses')}
               </button>
               {Object.entries(STATUSES).map(([key, meta]) => {
                 const isSelected = selectedStatus === key;
@@ -429,7 +432,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
                     }
                   >
                     <span style={{ color: meta.color }}>{meta.dot}</span>
-                    <span>{meta.label}</span>
+                    <span>{statusLabel(key as AnimeStatus)}</span>
                   </button>
                 );
               })}
@@ -442,8 +445,8 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-400 border-t border-slate-800/60">
             <span className="tabular-nums">
               {typeof filteredCount === 'number' && typeof totalCount === 'number'
-                ? `عرض ${filteredCount.toLocaleString('ar-EG')} من أصل ${totalCount.toLocaleString('ar-EG')} عمل`
-                : 'تصفية مفعّلة'}
+                ? t('controls.showingOf', { filtered: fmtNum(filteredCount), total: fmtNum(totalCount) })
+                : t('controls.filterActive')}
             </span>
             <button
               type="button"
@@ -451,7 +454,7 @@ export const ControlsSection: React.FC<ControlsSectionProps> = ({
               className="touch-chip inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-950/30 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-900/40 cursor-pointer"
             >
               <RotateCcw className="h-3 w-3" />
-              <span>مسح الفلاتر</span>
+              <span>{t('controls.resetFilters')}</span>
             </button>
           </div>
         )}

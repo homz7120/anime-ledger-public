@@ -290,6 +290,37 @@ export interface UserPreferences {
   notificationsWanted?: boolean;
   categorySystem?: CategorySystem;
   multiCategoryEnabled?: boolean;
+  language?: 'ar' | 'en';
+  appearance?: Partial<{
+    themePreset: 'midnight' | 'obsidian' | 'abyss' | 'emerald-night' | 'crimson-noir' | 'slate-light';
+    accentColor: string | null;
+    bgColor: string | null;
+    surfaceColor: string | null;
+    borderColor: string | null;
+    contrast: 'normal' | 'high';
+    cardDensity: 'compact' | 'comfortable' | 'spacious';
+    gridColumns: 'auto' | '2' | '3' | '4';
+    fontScale: 'sm' | 'md' | 'lg';
+    reducedMotion: boolean;
+    glassEffects: boolean;
+  }>;
+  experience?: Partial<{
+    showGlobalRatings: boolean;
+    showPersonalRatings: boolean;
+    showGenrePills: boolean;
+    hideSpoilers: boolean;
+    blurSecretTitles: boolean;
+    showAnalyticsSection: boolean;
+    showPeakSection: boolean;
+    confirmBeforeDelete: boolean;
+  }>;
+  aiConfig?: Partial<{
+    mode: 'ai' | 'local';
+    provider: 'gemini' | 'openai' | 'anthropic' | 'deepseek' | 'openrouter' | 'custom';
+    model: string;
+    customBaseUrl: string;
+    customModel: string;
+  }>;
 }
 
 export interface UserSyncState {

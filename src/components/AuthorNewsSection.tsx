@@ -293,7 +293,7 @@ export const AuthorNewsSection: React.FC<AuthorNewsSectionProps> = ({
                       setSelectedStaffId(s.anilistStaffId);
                       setStaffResults([]);
                     }}
-                    className="flex items-center gap-2.5 rounded-lg border border-slate-800 bg-slate-900/90 p-2 text-right hover:border-purple-500/50 hover:bg-purple-950/20 cursor-pointer"
+                    className="flex items-center gap-2.5 rounded-lg border border-slate-800 bg-slate-900/90 p-2 text-start hover:border-purple-500/50 hover:bg-purple-950/20 cursor-pointer"
                   >
                     {s.imageUrl && (
                       <img src={s.imageUrl} alt={s.nameEn} width={32} height={40} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-10 w-8 rounded object-cover shrink-0" />

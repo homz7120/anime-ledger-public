@@ -28,6 +28,8 @@ import { getCategoryMeta, inferCategoryFromGenres } from '../lib/categories';
 import { normalizeSearchText } from '../lib/animeList';
 import { searchManga } from '../services/mangaApi';
 import { MangaCard } from './MangaCard';
+import { getGridColumnsClass, type GridColumnsMode } from '../lib/appSettings';
+import { useI18n } from '../lib/i18n';
 
 interface MangaSectionProps {
   mangaList: MangaItem[];
@@ -47,6 +49,11 @@ interface MangaSectionProps {
   onTogglePinManga?: (id: number) => void;
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
   categorySystem?: CategorySystem;
+  gridColumns?: GridColumnsMode;
+  showGlobalRatings?: boolean;
+  showPersonalRatings?: boolean;
+  hideSpoilers?: boolean;
+  confirmBeforeDelete?: boolean;
 }
 
 export const MangaSection: React.FC<MangaSectionProps> = ({
@@ -67,7 +74,13 @@ export const MangaSection: React.FC<MangaSectionProps> = ({
   onTogglePinManga,
   searchInputRef,
   categorySystem = 'expanded' as CategorySystem,
+  gridColumns = 'auto' as GridColumnsMode,
+  showGlobalRatings = true,
+  showPersonalRatings = true,
+  hideSpoilers = false,
+  confirmBeforeDelete = true,
 }) => {
+  const { t } = useI18n();
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedCategory, setSelectedCategory] = useState<AnimeCategory | 'all'>('all');
@@ -264,7 +277,7 @@ export const MangaSection: React.FC<MangaSectionProps> = ({
           <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5">
             <div className="flex items-center gap-2 flex-1 min-w-0 lg:max-w-lg">
               <div className="relative flex-1 min-w-0">
-                <Search className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-slate-500 absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -282,21 +295,21 @@ export const MangaSection: React.FC<MangaSectionProps> = ({
                       }
                     }
                   }}
-                  placeholder="بحث عن مانجا أو كاتب (Enter للعالمي)..."
+                  placeholder={t('manga.searchPlaceholder')}
                   aria-label="بحث في المانجا"
-                  className="w-full min-h-[42px] sm:min-h-[38px] bg-slate-900 border border-slate-800 rounded-xl pr-10 pl-10 py-1.5 text-base sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500"
+                  className="w-full min-h-[42px] sm:min-h-[38px] bg-slate-900 border border-slate-800 rounded-xl ps-10 pe-10 py-1.5 text-base sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500"
                 />
                 {searchQuery ? (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="مسح البحث"
-                    className="absolute left-1 top-1/2 -translate-y-1/2 flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-slate-400 hover:text-slate-100 cursor-pointer"
+                    className="absolute end-1 top-1/2 -translate-y-1/2 flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-slate-400 hover:text-slate-100 cursor-pointer"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 ) : (
-                  <kbd className="hidden lg:inline-flex items-center justify-center absolute left-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-700 bg-slate-950/90 px-1.5 py-0.5 font-mono text-[10px] text-slate-500 pointer-events-none">
+                  <kbd className="hidden lg:inline-flex items-center justify-center absolute end-2.5 top-1/2 -translate-y-1/2 rounded border border-slate-700 bg-slate-950/90 px-1.5 py-0.5 font-mono text-[10px] text-slate-500 pointer-events-none">
                     /
                   </kbd>
                 )}
@@ -596,7 +609,7 @@ export const MangaSection: React.FC<MangaSectionProps> = ({
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="truncate font-semibold text-slate-100">{manga.name}</span>
+                      <span dir="auto" className="truncate font-semibold text-slate-100">{manga.name}</span>
                       <span
                         className="shrink-0 rounded-full px-2 py-0.5 text-[10px] border"
                         style={{
@@ -609,7 +622,7 @@ export const MangaSection: React.FC<MangaSectionProps> = ({
                       </span>
                     </div>
                     {manga.authors && manga.authors.length > 0 && (
-                      <div className="truncate text-[10px] text-slate-500">
+                      <div dir="auto" className="truncate text-[10px] text-slate-500">
                         ✍️ {manga.authors.map(a => a.nameEn).join('، ')}
                       </div>
                     )}
@@ -630,10 +643,10 @@ export const MangaSection: React.FC<MangaSectionProps> = ({
                         <Pin className={`h-3.5 w-3.5 ${pinnedSet.has(manga.id) ? 'fill-amber-400' : ''}`} />
                       </button>
                     )}
-                    {manga.rating != null && (
-                      <span className="text-[11px] font-semibold text-emerald-300 tabular-nums">★ {manga.rating}</span>
+                    {showPersonalRatings && manga.rating != null && (
+                      <span dir="ltr" className="text-[11px] font-semibold text-emerald-300 tabular-nums">★ {manga.rating}</span>
                     )}
-                    <span className="min-w-[60px] text-center font-mono tabular-nums text-[11px] text-slate-300">
+                    <span dir="ltr" className="min-w-[60px] text-center font-mono tabular-nums text-[11px] text-slate-300">
                       {manga.readChapters}/{manga.chapters || 'مستمرة'}
                     </span>
                     <button
@@ -658,7 +671,7 @@ export const MangaSection: React.FC<MangaSectionProps> = ({
             })}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 min-[1720px]:grid-cols-4 gap-3 sm:gap-4">
+          <div className={`${getGridColumnsClass(gridColumns)} app-cards-grid gap-3 sm:gap-4`}>
             {filteredManga.map(manga => (
               <MangaCard
                 key={manga.id}
@@ -671,6 +684,10 @@ export const MangaSection: React.FC<MangaSectionProps> = ({
                 isAuthorFollowed={isAuthorFollowed}
                 isPinned={pinnedSet.has(manga.id)}
                 onTogglePin={onTogglePinManga}
+                showGlobalRatings={showGlobalRatings}
+                showPersonalRatings={showPersonalRatings}
+                hideSpoilers={hideSpoilers}
+                confirmBeforeDelete={confirmBeforeDelete}
               />
             ))}
           </div>

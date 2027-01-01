@@ -1,7 +1,7 @@
 /** إعداد خادم Express: واجهات API + Vite (تطوير) أو الملفات الثابتة (إنتاج) */
 import express from 'express';
 import path from 'path';
-import { chatHandler } from './routes/chat';
+import { chatHandler, testConnectionHandler } from './routes/chat';
 import { rateLimit } from './rateLimit';
 import { readLedgerStore, writeLedgerStore } from './ledgerStore';
 import { readMangaStore, searchMangaList, writeMangaStore } from './mangaStore';
@@ -403,7 +403,9 @@ export async function createApp() {
     }
   });
 
-  // 40 رسالة في الدقيقة لكل مستخدم — أكثر بكثير من الاستخدام العادي
+  // 40 messages/minute for AI chat + 20/minute for provider connection tests
+  app.post('/api/ai/chat', rateLimit({ windowMs: 60_000, max: 40 }), chatHandler);
+  app.post('/api/ai/test', rateLimit({ windowMs: 60_000, max: 20 }), testConnectionHandler);
   app.post('/api/gemini/chat', rateLimit({ windowMs: 60_000, max: 40 }), chatHandler);
 
   // أي مسار API غير معروف يرجع JSON وليس HTML

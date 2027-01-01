@@ -8,6 +8,7 @@ import path from 'path';
 import { hashUserId } from './auth';
 import { getSupabaseConfig } from './cloudAccounts';
 import { assertSupabaseOk, parseSupabaseJson, supabaseFetch, SupabaseUpstreamError } from './supabaseFetch';
+import { normalizeCustomBaseUrl } from '../src/lib/aiConfig';
 import type {
   AppSectionTab,
   CategorySystem,
@@ -22,7 +23,7 @@ export interface StoredUserSyncState {
   updatedAt: string;
 }
 
-const FORBIDDEN_KEY_RE = /authkey|auth_key|apikey|api_key|gemini|password|secret|token|cookie|session|stremio_session/i;
+const FORBIDDEN_KEY_RE = /authkey|auth_key|apikey|api_key|gemini|password|secret|token|cookie|session|stremio_session|sk-[a-z0-9]|sk-ant-/i;
 
 const VALID_SECTIONS = new Set<AppSectionTab>(['anime', 'manga', 'authors']);
 const VALID_VIEW_MODES = new Set(['cards', 'compact']);
@@ -30,6 +31,23 @@ const VALID_ANIME_SORTS = new Set(['default', 'rating', 'episodes', 'name']);
 const VALID_MANGA_SORTS = new Set(['default', 'rating', 'chapters', 'name']);
 const VALID_AI_PROVIDERS = new Set(['local', 'gemini']);
 const VALID_CATEGORY_SYSTEMS = new Set<CategorySystem>(['legacy', 'expanded']);
+const VALID_THEMES = new Set(['midnight', 'obsidian', 'abyss', 'emerald-night', 'crimson-noir', 'slate-light']);
+const VALID_DENSITIES = new Set(['compact', 'comfortable', 'spacious']);
+const VALID_GRIDS = new Set(['auto', '2', '3', '4']);
+const VALID_SCALES = new Set(['sm', 'md', 'lg']);
+const VALID_AI_VENDOR_IDS = new Set(['gemini', 'openai', 'anthropic', 'deepseek', 'openrouter', 'custom']);
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function sanitizeHexOrNull(raw: unknown): string | null | undefined {
+  if (raw === null) return null;
+  if (typeof raw === 'string' && HEX_COLOR_RE.test(raw.trim())) return raw.trim().toLowerCase();
+  return undefined;
+}
+
+function sanitizeSafeCustomUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return normalizeCustomBaseUrl(raw.trim().slice(0, 300));
+}
 
 export function createDefaultUserSyncState(updatedAt = ''): UserSyncState {
   return {
@@ -178,6 +196,66 @@ function sanitizePreferences(raw: unknown): UserPreferences {
   }
   if (typeof src.multiCategoryEnabled === 'boolean') {
     prefs.multiCategoryEnabled = src.multiCategoryEnabled;
+  }
+  if (src.language === 'ar' || src.language === 'en') {
+    prefs.language = src.language;
+  }
+  if (src.appearance && typeof src.appearance === 'object' && !Array.isArray(src.appearance)) {
+    const a = src.appearance as Record<string, unknown>;
+    const cleanApp: NonNullable<UserPreferences['appearance']> = {};
+    if (typeof a.themePreset === 'string' && VALID_THEMES.has(a.themePreset)) {
+      cleanApp.themePreset = a.themePreset as NonNullable<UserPreferences['appearance']>['themePreset'];
+    }
+    const accent = sanitizeHexOrNull(a.accentColor);
+    if (accent !== undefined) cleanApp.accentColor = accent;
+    const bg = sanitizeHexOrNull(a.bgColor);
+    if (bg !== undefined) cleanApp.bgColor = bg;
+    const surface = sanitizeHexOrNull(a.surfaceColor);
+    if (surface !== undefined) cleanApp.surfaceColor = surface;
+    const border = sanitizeHexOrNull(a.borderColor);
+    if (border !== undefined) cleanApp.borderColor = border;
+    if (a.contrast === 'normal' || a.contrast === 'high') cleanApp.contrast = a.contrast;
+    if (typeof a.cardDensity === 'string' && VALID_DENSITIES.has(a.cardDensity)) {
+      cleanApp.cardDensity = a.cardDensity as NonNullable<UserPreferences['appearance']>['cardDensity'];
+    }
+    if (typeof a.gridColumns === 'string' && VALID_GRIDS.has(a.gridColumns)) {
+      cleanApp.gridColumns = a.gridColumns as NonNullable<UserPreferences['appearance']>['gridColumns'];
+    }
+    if (typeof a.fontScale === 'string' && VALID_SCALES.has(a.fontScale)) {
+      cleanApp.fontScale = a.fontScale as NonNullable<UserPreferences['appearance']>['fontScale'];
+    }
+    if (typeof a.reducedMotion === 'boolean') cleanApp.reducedMotion = a.reducedMotion;
+    if (typeof a.glassEffects === 'boolean') cleanApp.glassEffects = a.glassEffects;
+    if (Object.keys(cleanApp).length > 0) prefs.appearance = cleanApp;
+  }
+  if (src.experience && typeof src.experience === 'object' && !Array.isArray(src.experience)) {
+    const e = src.experience as Record<string, unknown>;
+    const cleanExp: NonNullable<UserPreferences['experience']> = {};
+    for (const key of [
+      'showGlobalRatings',
+      'showPersonalRatings',
+      'showGenrePills',
+      'hideSpoilers',
+      'blurSecretTitles',
+      'showAnalyticsSection',
+      'showPeakSection',
+      'confirmBeforeDelete',
+    ] as const) {
+      if (typeof e[key] === 'boolean') cleanExp[key] = e[key] as boolean;
+    }
+    if (Object.keys(cleanExp).length > 0) prefs.experience = cleanExp;
+  }
+  if (src.aiConfig && typeof src.aiConfig === 'object' && !Array.isArray(src.aiConfig)) {
+    const c = src.aiConfig as Record<string, unknown>;
+    const cleanAi: NonNullable<UserPreferences['aiConfig']> = {};
+    if (c.mode === 'ai' || c.mode === 'local') cleanAi.mode = c.mode;
+    if (typeof c.provider === 'string' && VALID_AI_VENDOR_IDS.has(c.provider)) {
+      cleanAi.provider = c.provider as NonNullable<UserPreferences['aiConfig']>['provider'];
+    }
+    if (typeof c.model === 'string') cleanAi.model = c.model.trim().slice(0, 120);
+    if (typeof c.customBaseUrl === 'string') cleanAi.customBaseUrl = sanitizeSafeCustomUrl(c.customBaseUrl);
+    if (typeof c.customModel === 'string') cleanAi.customModel = c.customModel.trim().slice(0, 120);
+    if (Object.keys(cleanAi).length > 0) prefs.aiConfig = cleanAi;
   }
   return prefs;
 }

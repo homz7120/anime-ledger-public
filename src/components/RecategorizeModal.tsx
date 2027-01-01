@@ -286,7 +286,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 dir-rtl"
+      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -572,7 +572,7 @@ export const RecategorizeModal: React.FC<RecategorizeModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0 pr-6 sm:pr-0">
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0 pe-6 sm:pe-0">
                       <span
                         className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold whitespace-nowrap"
                         style={{

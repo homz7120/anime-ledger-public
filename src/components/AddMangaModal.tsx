@@ -199,7 +199,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 dir-rtl"
+      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -250,7 +250,7 @@ export const AddMangaModal: React.FC<AddMangaModalProps> = ({
             {searchError && <p className="text-[11px] text-amber-300">{searchError}</p>}
 
             {searchResults.length > 0 && (
-              <div className="space-y-2 mt-3 max-h-48 overflow-y-auto overscroll-contain pr-1">
+              <div className="space-y-2 mt-3 max-h-48 overflow-y-auto overscroll-contain pe-1">
                 <div className="text-[11px] text-purple-400 font-semibold">اضغط على النتيجة لاستيراد بياناتها وكتّابها تلقائياً:</div>
                 {searchResults.map((res, i) => (
                   <div
