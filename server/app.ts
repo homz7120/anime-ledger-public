@@ -28,7 +28,15 @@ import { getSupabaseConfig, loginOrRegisterCloudAccount } from './cloudAccounts'
 
 export async function createApp() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  // Security headers for all responses, including /api/health.
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    next();
+  });
   const mangaLedgerLimiter = rateLimit({ windowMs: 60_000, max: 120 });
   const userStateLimiter = rateLimit({ windowMs: 60_000, max: 120 });
 
